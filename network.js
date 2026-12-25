@@ -3,7 +3,8 @@
   "use strict";
 
   const PREFIX = "muangmk3d-", MAX_SEATS = 6;
-  const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, ANIM_MS = 4000, FALL_MS = 7000, AUTO_MS = 8000, AUTO_PHASES = ["takeover", "end", "fork"], STEP_MS = 230, RETRY_MS = 3000, MAX_RETRY = 30;
+  const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, ANIM_MS = 4000, FALL_MS = 7000, AUTO_MS = 8000, AUTO_PHASES = ["takeover", "end", "fork"], STEP_MS = 230, RETRY_MS = 3000, MAX_RETRY = 30, FAST_BOT_MS = 250;
+  const BOT_NAMES = ["เอลฟ์จิ๋ว", "ลุงหิมะ", "กวางแดง", "ป้าคุกกี้", "กวินน้อย"], BOT_LEVELS = ["normal", "hard"], CHARACTERS = 6;
   const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
   const randomText = (n) =>
@@ -35,7 +36,7 @@
   const isHostTab = (code) => !!store.get("sessionStorage", "mm3_ishost_" + code);
 
   // ---------- Host ----------
-  function createHost({ code, name, onView, onStatus, onChat, onVoice }) {
+  function createHost({ code, name, bots = 0, onView, onStatus, onChat, onVoice }) {
     const resumed = !!code;
     const roomCode = code || randomText(6);
     const key = "mm3_host_" + roomCode;
@@ -46,6 +47,7 @@
     let game = saved ? saved.game : null;
     let maxRounds = saved ? saved.maxRounds : 0;
     let turnLimit = saved?.turnLimit || 0;
+    let botLevel = saved?.botLevel || "normal", fast = false;
     let deadline = 0, clockKey = "", clockTimer = null, sceneMs = 0;
     const links = new Map(); // conn -> { token, seen }
     let peer = null, botTimer = null, retries = 0, closed = false;
@@ -56,10 +58,11 @@
     const limiters = new Map(); // token -> ตัวจำกัดความถี่แชต
 
     const seatOf = (token) => seats.findIndex((s) => s.token === token);
+    const onlyBotsLeft = () => !!game && game.phase !== "over" && game.players.every((p) => p.bankrupt || seats[p.id].bot);
     const view = (you) => ({
-      code: roomCode, you, isHost: you === 0, maxRounds,
+      code: roomCode, you, isHost: you === 0, maxRounds, botLevel, fast, onlyBotsLeft: onlyBotsLeft(),
       timeLeft: deadline ? Math.max(0, deadline - Date.now()) : null,
-      seats: seats.map(({ name: n, bot, connected, character }) => ({ name: n, bot, connected, character })),
+      seats: seats.map(({ name: n, bot, robot, connected, character }) => ({ name: n, bot, robot, connected, character })),
       game: game && { ...game, decks: undefined }, // ไม่เปิดลำดับการ์ดให้ใครเห็น
     });
 
@@ -129,7 +132,7 @@
 
     function sync() {
       armClock();
-      store.set("localStorage", key, { seats, game, maxRounds, turnLimit });
+      store.set("localStorage", key, { seats, game, maxRounds, turnLimit, botLevel });
       links.forEach((link, conn) => {
         const i = seatOf(link.token);
         if (i >= 0) send(conn, { t: "view", view: view(i) });
@@ -154,7 +157,9 @@
       if (!game) return;
       const id = Game.actor(game);
       if (id === null || !seats[id].bot) return;
-      botTimer = setTimeout(() => act(id, Game.botAction(game)), BOT_MS + fallTime());
+      const think = seats[id].robot && botLevel === "hard" ? BotHard.action : Game.botAction;
+      const pause = fast && onlyBotsLeft() ? FAST_BOT_MS : Math.max(BOT_MS, sceneMs);
+      botTimer = setTimeout(() => act(id, think(game)), pause + fallTime());
     }
     function sceneTime(before, after) {
       const steps = after.walk && after.walk.seq !== before.walk?.seq ? after.walk.path.length : 0;
@@ -169,11 +174,26 @@
       return true;
     }
 
+    const freeCharacter = () => Array.from({ length: CHARACTERS }, (_, c) => c).find((c) => !seats.some((s) => s.character === c));
+    /** ตัวละครที่บอทถืออยู่ คนเลือกได้ บอทย้ายไปใช้ตัวอื่น */
     function choose(i, character) {
-      if (game || !seats[i] || !Number.isInteger(character) || character < 0 || character > 5) return;
-      if (seats.some((s, n) => n !== i && s.character === character)) return;
-      seats[i].character = character;
+      if (game || !seats[i] || !Number.isInteger(character) || character < 0 || character >= CHARACTERS) return;
+      const holder = seats.findIndex((s, n) => n !== i && s.character === character);
+      if (holder >= 0 && !seats[holder].robot) return;
+      seats = seats.map((s, n) => (n === i ? { ...s, character } : n === holder ? { ...s, character: undefined } : s));
+      if (holder >= 0) seats[holder].character = freeCharacter();
       sync();
+    }
+
+    function seatBot() {
+      if (game || seats.length >= MAX_SEATS) return false;
+      const name = BOT_NAMES.find((n) => !seats.some((s) => s.name === n)) ?? uniqueName(BOT_NAMES[0], -1);
+      seats = [...seats, { name, token: randomText(20), bot: true, robot: true, connected: false, character: freeCharacter() }];
+      return true;
+    }
+    function dropLastBot() {
+      const last = seats.findLastIndex((s) => s.robot);
+      if (last > 0) seats = seats.filter((_, n) => n !== last);
     }
 
     /** ชื่อซ้ำกับที่นั่งอื่นให้เติมเลขต่อท้าย */
@@ -207,9 +227,10 @@
       if (i === 0 || (i > 0 && !msg.sameTab && seats[i].connected)) i = -1;
       if (i < 0) {
         const wanted = cleanName(msg.name);
-        if (game) i = seats.findIndex((s, n) => n > 0 && !s.connected && s.name === wanted);
-        else if (seats.length < MAX_SEATS) {
-          i = seats.push({ name: uniqueName(wanted, -1), token: randomText(20), bot: false, connected: true }) - 1;
+        if (game) i = seats.findIndex((s, n) => n > 0 && !s.connected && !s.robot && s.name === wanted);
+        else {
+          if (seats.length >= MAX_SEATS) dropLastBot();
+          if (seats.length < MAX_SEATS) i = seats.push({ name: uniqueName(wanted, -1), token: randomText(20), bot: false, connected: true }) - 1;
         }
         if (i < 0) {
           send(conn, { t: "reject", reason: game ? "เกมเริ่มแล้ว (ถ้าเคยอยู่ในห้อง ให้ใช้ชื่อเดิม)" : "ห้องเต็มแล้ว (สูงสุด 6 คน)" });
@@ -291,6 +312,7 @@
       });
     }, PING_MS);
 
+    if (!saved) for (let n = 0; n < bots; n++) seatBot();
     open();
 
     return {
@@ -307,6 +329,8 @@
         maxRounds = rounds;
         turnLimit = limit;
         clockKey = "";
+        fast = false;
+        sceneMs = 0;
         game = Game.createGame(seats.map((s) => s.name), { maxRounds, size, characters: seats.map((s) => s.character) });
         sync();
       },
@@ -316,6 +340,9 @@
       kick(i) { // เฉพาะในห้องรอ
         if (!game && i > 0 && seats[i] && !seats[i].connected) { seats.splice(i, 1); sync(); }
       },
+      addBot() { if (seatBot()) sync(); },
+      setBotLevel(level) { if (!game && BOT_LEVELS.includes(level)) { botLevel = level; sync(); } },
+      setFast(on) { if (onlyBotsLeft()) { fast = !!on; sync(); } },
       close() { closed = true; clearInterval(watchdog); clearTimeout(botTimer); clearTimeout(clockTimer); Voice.closeMic(hostMic); stopHearing?.(); mixer.close(); if (peer) peer.destroy(); },
     };
   }
@@ -450,5 +477,5 @@
     };
   }
 
-  window.Net = { CHAT_LENGTH, AUTO_MS, AUTO_PHASES, createHost, joinRoom, cleanCode, cleanName, hasHostRecord, isHostTab };
+  window.Net = { MAX_SEATS, CHAT_LENGTH, AUTO_MS, AUTO_PHASES, createHost, joinRoom, cleanCode, cleanName, hasHostRecord, isHostTab };
 })();

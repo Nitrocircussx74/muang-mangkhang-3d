@@ -587,7 +587,7 @@ function create(container, onPick) {
   }
 
   // ---------- หมาก ----------
-  let tokens = [], shown = null, queue = Promise.resolve(), pending = 0, tokenScale = 1.15;
+  let tokens = [], shown = null, queue = Promise.resolve(), pending = 0, skipping = false, tokenScale = 1.15;
   function spot(state, id, pos) {
     const p = place(pos);
     const here = state.players.filter((q) => !q.bankrupt && q.pos === pos).map((q) => q.id);
@@ -855,7 +855,7 @@ function create(container, onPick) {
     const before = shown;
     shown = state;
     // ถ้าสถานะค้างคิวเยอะ (บอทเล่นเร็ว) ข้ามแอนิเมชันเพื่อให้ตามทัน
-    if (pending <= 2) {
+    if (pending <= 2 && !skipping) {
       const rolled = state.rollSeq !== before.rollSeq;
       const trip = state.walk && state.walk.seq !== before.walk?.seq ? state.walk : { by: before.turn, path: [] };
       if (rolled) {
@@ -945,6 +945,7 @@ function create(container, onPick) {
 
   return {
     resetCamera,
+    skipScenes(on) { skipping = on; },
     select(pos) {
       pickRing.visible = pos !== null;
       if (pos !== null) pickRing.position.set(place(pos).x, TOP + 0.03, place(pos).z);

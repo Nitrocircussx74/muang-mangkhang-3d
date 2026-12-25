@@ -1,6 +1,7 @@
 // node test.js
 const assert = require("assert");
 const Game = require("./game-logic.js");
+const BotHard = require("./bot-hard.js");
 
 function seeded(seed) {
   return () => (seed = (seed * 48271) % 2147483647) / 2147483647;
@@ -426,6 +427,30 @@ assert(s.players[0].items.length === 1 && s.players[1].cash > 1500);
 s = fresh(); delete s.signs; s.players.forEach((p) => { delete p.items; delete p.loan; delete p.snowed; }); s.owner[3] = 1;
 assert(Game.apply(s, 0, { type: "roll" }, dice(1, 2)).ok && Game.apply(s, 0, shop("sign")).ok && Game.apply(s, 0, borrow).ok);
 
+// บอทเก่ง
+s = fresh(); s.phase = "buy"; s.players[0].pos = 1;
+assert.deepStrictEqual(BotHard.action(s), homestead);
+s.players[0].cash = 40;
+assert.deepStrictEqual(BotHard.action(s), { type: "decline" });
+const debtor = fresh(); debtor.owner = { 1: 0, 39: 0 }; debtor.houses = { 39: 2 }; debtor.players[0].cash = 0;
+debtor.phase = "debt"; debtor.debts = [{ from: 0, to: 1, amount: 25, reason: "ทดสอบ" }];
+assert.deepStrictEqual(BotHard.action(debtor), { type: "mortgage", pos: 1 });
+const frozen = JSON.stringify(debtor); BotHard.action(debtor); assert.strictEqual(JSON.stringify(debtor), frozen);
+{
+  let hardWins = 0;
+  const DUELS = 120;
+  for (let seed = 1; seed <= DUELS; seed++) {
+    const rng = seeded(seed * 7919), hardSeat = seed % 4;
+    let g = Game.createGame(["a", "b", "c", "d"], { size: ["large", "small", "forest"][seed % 3] }, rng);
+    for (let step = 0; step < 9000 && g.phase !== "over"; step++) {
+      const id = Game.actor(g);
+      g = Game.apply(g, id, (id === hardSeat ? BotHard.action : Game.botAction)(g), rng).state;
+    }
+    if (g.winner === hardSeat) hardWins++;
+  }
+  assert(hardWins / DUELS > 0.33, "บอทเก่งต้องชนะเกินส่วนแบ่ง 25% ชัดเจน ได้ " + hardWins);
+}
+
 // บอทเล่นกันเอง + กดมั่ว: เกมต้องไม่ค้าง เงินไม่ติดลบ บ้านไม่หาย
 let finished = 0;
 for (let seed = 1; seed <= 600; seed++) {
@@ -434,7 +459,7 @@ for (let seed = 1; seed <= 600; seed++) {
   let g = Game.createGame(names, { maxRounds: seed % 2 ? 60 : 0, size: ["large", "small", "forest"][seed % 3] }, rng);
   for (let step = 0; step < 6000 && g.phase !== "over"; step++) {
     const id = Game.actor(g);
-    let action = Game.botAction(g);
+    let action = (id % 2 ? BotHard.action : Game.botAction)(g);
     if (g.phase === "fork" && rng() < 0.5) action = { type: "path", to: 13 };
     if (rng() < 0.3) { // สุ่ม action จัดการทรัพย์สิน
       const types = ["build", "sell", "mortgage", "redeem"];

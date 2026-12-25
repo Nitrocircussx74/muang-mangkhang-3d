@@ -20,6 +20,7 @@
     <h1>🎄 หมู่บ้านคริสต์มาส <small>3D</small></h1>
     <label class="row">ชื่อ <input id="name" maxlength="16" placeholder="ชื่อของคุณ"></label>
     <button id="create" class="primary">สร้างห้องใหม่ (Create Room)</button>
+    <button id="solo">🤖 เล่นคนเดียวกับบอท</button>
     <div class="row"><input id="code" maxlength="8" placeholder="รหัสห้อง"><button id="join">เข้าห้อง</button></div>
     <button id="resume" hidden>กลับมาเป็น Host ของห้องในลิงก์</button>
   </main>
@@ -29,6 +30,12 @@
     <div id="roomCode"></div>
     <button id="copy">คัดลอกลิงก์ชวนเพื่อน</button>
     <ul id="seats"></ul>
+    <div id="botControls" class="row" hidden>
+      <button id="addBot">➕ เพิ่มบอท</button>
+      <label id="levelRow" class="row" hidden>ความเก่ง
+        <select id="botLevel" autocomplete="off"><option value="normal">ปกติ</option><option value="hard">เก่ง</option></select>
+      </label>
+    </div>
     <form id="renameForm" class="row">ชื่อ <input id="newName" maxlength="16" autocomplete="off"><button>เปลี่ยนชื่อ</button></form>
     <p>เลือกตัวละคร</p>
     <div id="characters"></div>
@@ -42,8 +49,8 @@
       <label class="row">เวลาต่อการกด
         <select id="limit" autocomplete="off"><option value="0">ไม่จับเวลา</option><option value="30">30 วินาที</option><option value="60" selected>60 วินาที</option></select>
       </label>
-      <button id="start" class="primary" disabled>เริ่มเกม (2-6 คน)</button>
     </div>
+    <button id="start" class="primary" disabled hidden>เริ่มเกม (2-6 คน)</button>
     <p id="waiting">รอ Host เริ่มเกม…</p>
     <button class="leave">ออกจากห้อง</button>
   </main>
@@ -65,6 +72,7 @@
     <section id="gift" class="glass" hidden></section>
     <section id="market" class="glass" hidden></section>
     <div id="turnGlow" hidden></div>
+    <button id="fast" class="glass" aria-pressed="false" hidden></button>
     <div id="yourTurn" class="glass" hidden>🔔 ถึงตาคุณแล้ว</div>
     <section id="reward" hidden></section>
     <section id="fall" hidden></section>
@@ -89,6 +97,7 @@
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
     integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
   <script src="game-logic.js"></script>
+  <script src="bot-hard.js"></script>
   <script src="sfx.js"></script>
   <script src="voice.js"></script>
   <script src="network.js"></script>
@@ -128,17 +137,18 @@
     }
 
     // ---------- เข้าห้อง ----------
+    const SOLO_BOTS = 3;
     const setUrl = (code) => history.replaceState(null, "", "?room=" + code);
     function myName() {
       const name = Net.cleanName($("name").value);
       localStorage.setItem("mm_name", name);
       return name;
     }
-    function host(code) {
+    function host(code, bots = 0) {
       session?.close();
       show("room");
       $("roomCode").textContent = code || "กำลังสร้าง…";
-      session = Net.createHost({ code, name: myName(), onStatus: status, onChat, onVoice, onView: (v) => { setUrl(v.code); onView(v); } });
+      session = Net.createHost({ code, bots, name: myName(), onStatus: status, onChat, onVoice, onView: (v) => { setUrl(v.code); onView(v); } });
     }
     function join(code) {
       session?.close();
@@ -250,12 +260,19 @@
       });
     }
 
+    function renderFast() {
+      $("fast").hidden = !(view.isHost && view.onlyBotsLeft);
+      $("fast").textContent = view.fast ? "▶ ความเร็วปกติ" : "⏩ เร่งบอทให้จบเร็ว";
+      $("fast").setAttribute("aria-pressed", view.fast);
+    }
     async function onView(v) {
       view = v;
       deadline = v.timeLeft == null ? null : Date.now() + v.timeLeft;
       if (!v.game) { show("room"); return renderRoom(); }
       const rolled = v.game.rollSeq !== rollSeq && toldVersion !== null;
       show("hud");
+      renderFast();
+      scene.skipScenes(!!v.fast);
       if (v.game.size) $("size").value = v.game.size;
       if (selected !== null && !Game.boardOf(v.game)[selected]) selected = null;
       const ticket = ++seen;
@@ -467,6 +484,7 @@
     labelAudio();
 
     function seatState(seat) {
+      if (seat.robot) return "🤖 บอท" + (view.botLevel === "hard" ? "เก่ง" : "");
       if (seat.bot) return "🤖 บอทเล่นแทน";
       return seat.connected ? "🟢 ออนไลน์" : "🔴 หลุด";
     }
@@ -479,12 +497,16 @@
       paintTalk();
       const mine = view.seats[view.you]?.character;
       $("characters").innerHTML = TOKENS.map((icon, c) => {
-        const taken = view.seats.some((s, i) => i !== view.you && s.character === c);
+        const taken = view.seats.some((s, i) => i !== view.you && !s.robot && s.character === c);
         return `<button data-character="${c}" class="${mine === c ? "picked" : ""}" ${taken ? "disabled" : ""}><span>${icon}</span>${TOKEN_NAMES[c]}</button>`;
       }).join("");
       if (document.activeElement !== $("newName")) $("newName").value = view.seats[view.you]?.name ?? "";
-      $("hostControls").hidden = !view.isHost;
-      $("start").disabled = view.seats.filter((s) => s.connected).length < 2;
+      $("hostControls").hidden = $("botControls").hidden = $("start").hidden = !view.isHost;
+      $("start").disabled = view.seats.filter((s) => s.connected || s.robot).length < 2;
+      $("addBot").disabled = view.seats.length >= Net.MAX_SEATS;
+      $("addBot").textContent = view.seats.length >= Net.MAX_SEATS ? "โต๊ะเต็มแล้ว (6 ที่)" : "➕ เพิ่มบอท";
+      $("levelRow").hidden = !view.seats.some((s) => s.robot);
+      $("botLevel").value = view.botLevel;
       $("waiting").hidden = view.isHost;
     }
 
@@ -712,6 +734,9 @@
       else if (el.id === "fallOk") closeFall();
       else if (el.id === "rewardOk") $("reward").hidden = true;
       else if (el.id === "create") host(null);
+      else if (el.id === "solo") host(null, SOLO_BOTS);
+      else if (el.id === "addBot") session.addBot();
+      else if (el.id === "fast") session.setFast(!view.fast);
       else if (el.id === "join") { const code = Net.cleanCode($("code").value); if (code) join(code); }
       else if (el.id === "resume") host(Net.cleanCode(new URLSearchParams(location.search).get("room")));
       else if (["start", "again", "winAgain"].includes(el.id)) session.start(Number($("rounds").value), Number($("limit").value), $("size").value);
@@ -724,6 +749,7 @@
       }
     });
 
+    $("botLevel").addEventListener("change", (e) => session.setBotLevel(e.target.value));
     $("chatForm").addEventListener("submit", (e) => {
       e.preventDefault();
       if ($("chatText").value.trim() && sendChat($("chatText").value)) $("chatText").value = "";
@@ -744,7 +770,7 @@
     if (!scene || typeof Peer === "undefined") {
       show("lobby");
       status("error", scene ? "โหลด PeerJS ไม่ได้ ตรวจอินเทอร์เน็ตแล้วรีเฟรช" : "เปิดฉาก 3D ไม่ได้ (ต้องรองรับ WebGL) ลองเล่นเกมแบบ 2D แทน");
-      $("create").disabled = $("join").disabled = true;
+      $("create").disabled = $("solo").disabled = $("join").disabled = true;
     } else if (room && Net.isHostTab(room) && Net.hasHostRecord(room)) host(room);
     else if (room && Net.hasHostRecord(room)) {
       show("lobby");
