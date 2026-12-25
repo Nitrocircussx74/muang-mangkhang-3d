@@ -67,12 +67,12 @@ s.houses[3] = 0;
 assert(Game.can(s, 0, { type: "mortgage", pos: 3 }));
 
 // คืนโรงแรมตอนบ้านในธนาคารไม่พอ ต้องไม่ไปขายของคนอื่น
-s.houses[3] = 5; s.houses[1] = 2; s.houseBank = 0;
+s.houses[3] = 4; s.houses[1] = 2; s.houseBank = 0;
 const before = s.players[0].cash;
 s = Game.apply(s, 0, { type: "sell", pos: 3 }).state;
 assert.strictEqual(s.houses[1], 2);
 assert.strictEqual(s.houses[3], undefined);
-assert.strictEqual(s.players[0].cash, before + 125);
+assert.strictEqual(s.players[0].cash, before + 100);
 
 // ค่าผ่านทาง x2 ทุก 2 รอบ สูงสุด x8
 s = fresh();
@@ -167,6 +167,23 @@ s = Game.apply(fresh(), 0, { type: "roll" }, dice(3, 3)).state;
 s = Game.apply(s, 0, { type: "buy" }).state;
 assert(s.turn === 0 && s.phase === "roll");
 
+// บ้านสูงสุด 3 หลัง ครั้งที่ 4 เป็นโรงแรม ตาละครั้ง
+s = fresh(); s.owner[1] = 0; s.players[0].pos = 1; s.landed = true;
+for (let n = 1; n <= 4; n++) {
+  s.built = false;
+  s = Game.apply(s, 0, { type: "build", pos: 1 }).state;
+  assert.strictEqual(s.houses[1], n);
+  assert(!Game.can(s, 0, { type: "build", pos: 1 }));
+}
+assert(s.houseBank === 32 && s.hotelBank === 11 && s.events[0].text.includes("โรงแรม"));
+s.built = false;
+assert(!Game.can(s, 0, { type: "build", pos: 1 }));
+assert.strictEqual(Game.rent(s, 1, 3), Game.BOARD[1].rents[4]);
+s = Game.apply(s, 0, { type: "sell", pos: 1 }).state;
+assert(s.houses[1] === 3 && s.houseBank === 29 && s.hotelBank === 12);
+s.houses[1] = 5; // ค่าจากห้องที่เซฟไว้ก่อนอัปเดต
+assert.strictEqual(Game.rent(s, 1, 3), Game.BOARD[1].rents[4]);
+
 // กระดานหมู่บ้าน 28 ช่อง
 const village = () => Game.createGame(["a", "b"], { size: "small" }, seeded(1));
 const board = Game.boardOf(village());
@@ -202,8 +219,8 @@ for (let seed = 1; seed <= 600; seed++) {
     g = result.state;
     g.players.forEach((p) => assert(p.cash >= 0 && Number.isInteger(p.cash), `seed ${seed} cash ${p.cash}`));
     const built = Object.values(g.houses);
-    assert.strictEqual(g.houseBank + built.filter((n) => n < 5).reduce((a, b) => a + b, 0), 32, "houses " + seed);
-    assert.strictEqual(g.hotelBank + built.filter((n) => n === 5).length, 12, "hotels " + seed);
+    assert.strictEqual(g.houseBank + built.filter((n) => n < 4).reduce((a, b) => a + b, 0), 32, "houses " + seed);
+    assert.strictEqual(g.hotelBank + built.filter((n) => n === 4).length, 12, "hotels " + seed);
     assert(Object.values(g.owner).every((o) => !g.players[o].bankrupt), "owner " + seed);
   }
   if (g.phase === "over") finished++;

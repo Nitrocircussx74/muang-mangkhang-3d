@@ -641,7 +641,7 @@ function create(container, onPick) {
     const grew = level > tile.level;
     tile.level = level;
     tile.buildings.clear();
-    const items = level === 5 ? [hotel()] : Array.from({ length: level }, (_, i) => {
+    const items = level === Game.HOTEL ? [hotel()] : Array.from({ length: level }, (_, i) => {
       const h = house(); h.position.x = (i - (level - 1) / 2) * 0.22; return h;
     });
     items.forEach((m) => tile.buildings.add(m));

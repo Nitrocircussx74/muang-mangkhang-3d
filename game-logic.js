@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
 
-  const GO_SALARY = 200, LAP_BONUS = 100, MAX_SALARY = 600, START_CASH = 1500, JAIL_FINE = 50;
+  const GO_SALARY = 200, LAP_BONUS = 100, MAX_SALARY = 600, START_CASH = 1500, JAIL_FINE = 50, HOTEL = 4;
 
   // ---------- กระดาน 40 ช่อง ----------
   const GROUPS = [
@@ -14,7 +14,7 @@
   const round5 = (n) => Math.max(2, Math.round(n / 5) * 5);
   const street = (name, group, price) => ({
     type: "street", name, group, price,
-    rents: [0.07, 0.4, 1.1, 2.8, 3.8, 4.8].map((m) => round5(price * m)),
+    rents: [0.07, 0.4, 1.1, 2.8, 4.8].map((m) => round5(price * m)),
   });
   const station = (name) => ({ type: "station", name, price: 200 });
   const utility = (name) => ({ type: "utility", name, price: 150 });
@@ -121,7 +121,7 @@
   // ---------- ตัวช่วยอ่าน state ----------
   const alive = (s) => s.players.filter((p) => !p.bankrupt);
   const owned = (s, id) => Object.keys(s.owner).map(Number).filter((pos) => s.owner[pos] === id);
-  const level = (s, pos) => s.houses[pos] || 0;
+  const level = (s, pos) => Math.min(HOTEL, s.houses[pos] || 0); // ห้องที่เซฟไว้ก่อนลดขั้นอาจมีค่าเกิน
   const hasGroup = (s, id, g) => groupTiles(s, g).every((pos) => s.owner[pos] === id);
   const redeemCost = (s, pos) => Math.ceil((boardOf(s)[pos].price / 2) * 1.1);
   const tollRate = (s) => Math.min(8, 2 ** Math.floor((s.round - 1) / 2));
@@ -167,8 +167,8 @@
     const t = boardOf(s)[pos];
     if (s.built || !s.landed || s.players[id].pos !== pos || !["roll", "end"].includes(s.phase) || !t || t.type !== "street" || s.owner[pos] !== id || s.mortgaged[pos]) return false;
     const lv = level(s, pos);
-    if (lv >= 5 || s.players[id].cash < GROUPS[t.group].cost) return false;
-    return lv === 4 ? s.hotelBank > 0 : s.houseBank > 0;
+    if (lv >= HOTEL || s.players[id].cash < GROUPS[t.group].cost) return false;
+    return lv === HOTEL - 1 ? s.hotelBank > 0 : s.houseBank > 0;
   }
   function canSell(s, id, pos) {
     const t = boardOf(s)[pos];
@@ -292,7 +292,7 @@
     if (c.collectEach) alive(s).filter((o) => o.id !== p.id).forEach((o) => charge(s, o.id, p.id, c.collectEach, "การ์ด"));
     if (c.repair) {
       const cost = owned(s, p.id).reduce((n, pos) =>
-        n + (level(s, pos) === 5 ? c.repair[1] : level(s, pos) * c.repair[0]), 0);
+        n + (level(s, pos) === HOTEL ? c.repair[1] : level(s, pos) * c.repair[0]), 0);
       charge(s, p.id, null, cost, "ค่าซ่อม");
     }
     if (c.jailCard) p.jailCards += 1;
@@ -358,13 +358,13 @@
   function sellBuilding(s, id, pos) {
     const g = boardOf(s)[pos].group, half = GROUPS[g].cost / 2;
     const lv = level(s, pos);
-    if (lv === 5 && s.houseBank < 4) { // บ้านในธนาคารไม่พอคืนโรงแรมเป็นบ้าน → ขายทั้งโรงแรม
+    if (lv === HOTEL && s.houseBank < HOTEL - 1) { // บ้านในธนาคารไม่พอคืนโรงแรมเป็นบ้าน → ขายทั้งโรงแรม
       s.hotelBank += 1;
       s.players[id].cash += lv * half;
       delete s.houses[pos];
     } else {
       s.houses[pos] = lv - 1;
-      if (lv === 5) { s.hotelBank += 1; s.houseBank -= 4; } else s.houseBank += 1;
+      if (lv === HOTEL) { s.hotelBank += 1; s.houseBank -= HOTEL - 1; } else s.houseBank += 1;
       s.players[id].cash += half;
     }
     say(s, s.players[id].name + " ขายสิ่งปลูกสร้างที่ " + boardOf(s)[pos].name);
@@ -377,7 +377,7 @@
     owned(s, id).forEach((pos) => {
       const n = level(s, pos);
       if (n) {
-        if (n === 5) s.hotelBank += 1; else s.houseBank += n;
+        if (n === HOTEL) s.hotelBank += 1; else s.houseBank += n;
         p.cash += n * (GROUPS[boardOf(s)[pos].group].cost / 2);
         delete s.houses[pos];
       }
@@ -460,8 +460,8 @@
         p.cash -= GROUPS[boardOf(s)[pos].group].cost;
         s.houses[pos] = lv + 1;
         s.built = true;
-        if (lv === 4) { s.hotelBank -= 1; s.houseBank += 4; } else s.houseBank -= 1;
-        const made = p.name + " สร้าง" + (lv === 4 ? "โรงแรม" : "บ้านขนมปังขิง") + "ที่ " + boardOf(s)[pos].name;
+        if (lv === HOTEL - 1) { s.hotelBank -= 1; s.houseBank += HOTEL - 1; } else s.houseBank -= 1;
+        const made = p.name + " สร้าง" + (lv === HOTEL - 1 ? "โรงแรม" : "บ้านขนมปังขิง") + "ที่ " + boardOf(s)[pos].name;
         say(s, made); announce(s, "build", made); break;
       }
       case "sell": sellBuilding(s, id, pos); settle(s, rng); break;
@@ -509,7 +509,7 @@
   }
 
   const Game = {
-    BOARD, boardOf, GROUPS, GIFTS, JAIL_FINE, salaryFor, assignCharacters, createGame, apply, can, actor, botAction, timeoutAction,
+    BOARD, boardOf, HOTEL, GROUPS, GIFTS, JAIL_FINE, salaryFor, assignCharacters, createGame, apply, can, actor, botAction, timeoutAction,
     rent, tollRate, owned, level, netWorth, raisable, redeemCost, isDeed,
   };
   if (typeof module !== "undefined") module.exports = Game;
