@@ -91,6 +91,7 @@ function tileTexture(t, corner) {
     const value = t.price || t.amount;
     ctx.fillStyle = "#a3182a";
     if (value) fitText(ctx, "฿" + value, w / 2, 340, w - 60, 52, 800);
+    if (t.type === "go") fitText(ctx, "ครบรอบรับ ฿200–600", w / 2, 340, w - 40, 40, 800);
   });
 }
 

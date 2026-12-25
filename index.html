@@ -58,6 +58,7 @@
     <section id="detail" class="glass" hidden></section>
     <section id="controls" class="glass"><div id="dice"></div><div id="actions"></div></section>
     <ul id="log" class="glass"></ul>
+    <section id="gift" class="glass" hidden></section>
     <section id="landed" class="glass" hidden></section>
     <div id="rollResult" class="glass" hidden></div>
   </div>
@@ -78,6 +79,7 @@
     const TOKEN_NAMES = ["กวาง", "หิมะ", "รถเลื่อน", "คุกกี้", "เพนกวิน", "ซานต้า"];
     const FACES = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
     let session = null, view = null, selected = null, scene = null, busy = false, seen = 0, rollSeq = 0;
+    let giftSeq = 0, spinning = false, spinRun = 0;
     let toasts = [], toasting = false, toldVersion = null, deadline = null, myTurn = false;
 
     try {
@@ -133,9 +135,13 @@
       if (rolled) Sfx.play("dice");
       const news = toldVersion !== null && v.game.version > toldVersion ? v.game.events || [] : [];
       toldVersion = v.game.version;
+      const gift = v.game.gift;
+      const spun = news.length > 0 && !!gift && gift.seq !== giftSeq;
+      giftSeq = gift?.seq ?? 0;
       $("actions").innerHTML = '<p class="watch">…</p>';
       await scene.update(v.game);
-      tell(news);
+      if (spun) playSpin(v.game, gift, news);
+      else tell(news);
       if (ticket !== seen) return; // มีสถานะใหม่กว่าแล้ว
       busy = false;
       renderHud();
@@ -155,6 +161,55 @@
       $("toast").dataset.kind = event.kind;
       Sfx.play(event.kind);
       setTimeout(nextToast, event.kind === "card" ? 3000 : 2000);
+    }
+    function giftBoxes(title, lit, extra) {
+      $("gift").innerHTML = `<b>${title}</b><ul>${Game.GIFTS.map((g, i) => `<li class="${g.pay ? "fine" : "prize"} ${i === lit ? "lit" : ""}"><span>${g.icon}</span>${g.label}</li>`).join("")}</ul>${extra}`;
+      $("gift").hidden = false;
+    }
+    /** ไฟวิ่ง 2 รอบแล้วหยุดที่กล่องที่ Host สุ่มได้ ทุกเครื่องเห็นผลเดียวกัน */
+    function playSpin(g, gift, news) {
+      const run = ++spinRun, steps = Game.GIFTS.length * 2 + gift.index;
+      const title = "🎁 " + esc(g.players[gift.by].name) + " กำลังเปิดของขวัญ";
+      spinning = true;
+      const step = (i) => {
+        if (run !== spinRun) return;
+        giftBoxes(title, i % Game.GIFTS.length, "");
+        Sfx.play("hop");
+        if (i < steps) return setTimeout(() => step(i + 1), 60 + 240 * (i / steps) ** 3);
+        const won = Game.GIFTS[gift.index];
+        giftBoxes(title, gift.index, `<p class="${won.pay ? "fine" : "prize"}">${won.label}</p>`);
+        tell(news);
+        setTimeout(() => {
+          if (run !== spinRun) return;
+          spinning = false;
+          if (!busy) renderGift(view.game);
+        }, 1800);
+      };
+      step(0);
+    }
+    function renderGift(g) {
+      if (spinning) return;
+      $("gift").hidden = g.phase !== "gift";
+      if (g.phase !== "gift") return;
+      const who = Game.actor(g);
+      giftBoxes("🎁 ถุงของขวัญ", -1, who === view.you
+        ? button({ type: "spin" }, "🎁 กดสุ่ม", 'class="primary"')
+        : `<p class="watch">รอ ${esc(g.players[who].name)} กดสุ่ม</p>`);
+    }
+    function debtPanel(g) {
+      const debt = g.debts[0], me = g.players[view.you];
+      const rows = Game.owned(g, view.you).map((pos) => {
+        const t = Game.BOARD[pos], lv = Game.level(g, pos);
+        const color = t.type === "street" ? Game.GROUPS[t.group].color : "#9aa4b2";
+        const state = g.mortgaged[pos] ? "จำนองแล้ว" : lv === 5 ? "โรงแรม" : lv ? "บ้าน " + lv + " หลัง" : "";
+        const act = lv ? button({ type: "sell", pos }, "ขายบ้าน +฿" + Game.GROUPS[t.group].cost / 2)
+          : g.mortgaged[pos] ? "" : button({ type: "mortgage", pos }, "จำนอง +฿" + t.price / 2);
+        return `<li style="border-left-color:${color}"><span>${t.name}<small>${state}</small></span>${act}</li>`;
+      }).join("");
+      return `<p>ต้องจ่าย <b>฿${debt.amount}</b> ให้ ${debt.to === null ? "ธนาคาร" : esc(g.players[debt.to].name)} · ${esc(debt.reason)}</p>
+        <p>มีเงิน ฿${me.cash} · ยังขาด <b class="short">฿${debt.amount - me.cash}</b> · หาได้สูงสุดอีก ฿${Game.raisable(g, view.you) - me.cash}</p>
+        <progress max="${debt.amount}" value="${me.cash}"></progress>
+        <ul class="assets">${rows}</ul><p class="watch">เงินครบเมื่อไรจะจ่ายให้อัตโนมัติ</p>`;
     }
     function tickClock() {
       const show = deadline !== null && view?.game && view.game.phase !== "over";
@@ -205,6 +260,7 @@
             <b>${esc(p.name)}${p.id === view.you ? " (คุณ)" : ""}</b>
             <strong>${p.bankrupt ? "ล้มละลาย" : "฿" + p.cash.toLocaleString("th-TH")}</strong></header>
           <small>${seatState(seat)}${p.inJail ? " · ❄ ติดพายุ" : ""}${p.jailCards ? " · ผ้าห่มวิเศษ " + p.jailCards : ""}</small>
+          ${p.bankrupt ? "" : `<small class="salary">ครบรอบหน้ารับ ฿${Game.salaryFor(p.laps)}</small>`}
           <div>${deeds}</div>
           ${view.isHost && !seat.connected && !seat.bot && !p.bankrupt ? `<button data-takeover="${p.id}">ให้บอทเล่นแทน</button>` : ""}
         </article>`;
@@ -220,14 +276,15 @@
       if (who === view.you && !myTurn) Sfx.play("turn");
       myTurn = who === view.you;
       // ถึงตาทอย: ย้ายแผงปุ่มมาไว้กลางจอ
-      $("controls").classList.toggle("center", g.phase === "roll" && who === view.you);
+      $("controls").classList.toggle("center", (g.phase === "roll" || g.phase === "debt") && who === view.you);
+      $("controls").classList.toggle("debt", g.phase === "debt" && who === view.you);
       $("dice").textContent = g.rollSeq ? g.dice.map((d) => FACES[d - 1]).join(" ") : "";
       if (g.phase === "over") {
         $("turnInfo").textContent = "🏆 " + g.players[g.winner].name + " เป็นผู้ชนะ";
         $("actions").innerHTML = view.isHost ? '<button id="again" class="primary">เล่นใหม่</button>' : "รอ Host เริ่มเกมใหม่";
         return;
       }
-      const WHAT = { roll: "ทอยเต๋า", buy: "ตัดสินใจซื้อ", auction: "ประมูล", debt: "หาเงินใช้หนี้", end: "จบเทิร์น" };
+      const WHAT = { roll: "ทอยเต๋า", gift: "สุ่มของขวัญ", buy: "ตัดสินใจซื้อ", auction: "ประมูล", debt: "หาเงินใช้หนี้", end: "จบเทิร์น" };
       $("turnInfo").textContent = (who === view.you ? "ถึงคุณแล้ว: " : "รอ " + g.players[who].name + ": ") + WHAT[g.phase] +
         ` · รอบ ${g.round}${g.maxRounds ? "/" + g.maxRounds : ""} · ค่าผ่านทาง x${Game.tollRate(g)}`;
       let html = "";
@@ -235,7 +292,7 @@
         const a = g.auction;
         html += `<p>ประมูล <b>${Game.BOARD[a.pos].name}</b> · สูงสุด ฿${a.bid}${a.leader === null ? "" : " โดย " + esc(g.players[a.leader].name)}</p>`;
       }
-      if (g.phase === "debt") html += `<p>${esc(g.players[who].name)} ต้องจ่าย ฿${g.debts[0].amount} (${esc(g.debts[0].reason)})</p>`;
+      if (g.phase === "debt" && who !== view.you) html += `<p>${esc(g.players[who].name)} ต้องจ่าย ฿${g.debts[0].amount} (${esc(g.debts[0].reason)})</p>`;
       if (who !== view.you) { $("actions").innerHTML = html + '<p class="watch">👀 โหมดดู</p>'; return; }
       if (g.phase === "roll") {
         html += button({ type: "roll" }, "🎲 ทอยเต๋า", 'class="primary"');
@@ -246,8 +303,8 @@
       } else if (g.phase === "auction") {
         html += [1, 10, 50, 100].map((n) => button({ type: "bid", amount: g.auction.bid + n }, `+${n} = ฿${g.auction.bid + n}`)).join("") +
           button({ type: "pass" }, "ผ่าน");
-      } else if (g.phase === "end") html += button({ type: "endTurn" }, "จบเทิร์น", 'class="primary"');
-      else html += "<p>กดโฉนดของคุณเพื่อขายสิ่งปลูกสร้างหรือจำนอง</p>";
+      } else if (g.phase === "debt") html += debtPanel(g);
+      else if (g.phase === "end") html += button({ type: "endTurn" }, "จบเทิร์น", 'class="primary"');
       // ปุ่มสร้างบ้านลัด: ช่องที่สร้างได้ตอนนี้
       const builds = Game.owned(g, view.you).filter((pos) => Game.can(g, view.you, { type: "build", pos }))
         .map((pos) => button({ type: "build", pos }, `${Game.level(g, pos) === 4 ? "🏨 สร้างโรงแรม" : "🏠 สร้างบ้าน"} ${Game.BOARD[pos].name} ฿${Game.GROUPS[Game.BOARD[pos].group].cost}`)).join("");
@@ -260,7 +317,9 @@
       if (selected === null) return;
       const t = Game.BOARD[selected], owner = g.owner[selected];
       let info = "";
-      if (t.type === "street") info = `<small>ค่าเช่า ${t.rents[0]} (ครบสี x2) · บ้าน ${t.rents.slice(1, 5).join("/")} · โรงแรม ${t.rents[5]} · ตอนนี้คูณ x${Game.tollRate(g)}<br>ค่าสร้าง ฿${Game.GROUPS[t.group].cost}</small>`;
+      if (t.type === "go") info = `<small>เดินผ่านหรือตกช่องนี้ รับเงิน<br>${[0, 1, 2, 3, 4].map((n) => `รอบที่ ${n + 1}${n === 4 ? " ขึ้นไป" : ""} ฿${Game.salaryFor(n)}`).join("<br>")}</small>`;
+      else if (t.type === "chance") info = `<small>สุ่ม 1 กล่องจาก 8 โอกาสเท่ากัน<br>${Game.GIFTS.map((x) => x.label).join(" · ")}</small>`;
+      else if (t.type === "street") info = `<small>ค่าเช่า ${t.rents[0]} (ครบสี x2) · บ้าน ${t.rents.slice(1, 5).join("/")} · โรงแรม ${t.rents[5]} · ตอนนี้คูณ x${Game.tollRate(g)}<br>ค่าสร้าง ฿${Game.GROUPS[t.group].cost}</small>`;
       else if (t.type === "station") info = "<small>ค่าเช่าตามจำนวนสถานี 25/50/100/200</small>";
       else if (t.type === "utility") info = "<small>ค่าเช่า = แต้มเต๋า x4 (มีครบสอง x10)</small>";
       if (t.price) info += `<br><small>ราคา ฿${t.price} · จำนอง ฿${t.price / 2} · ไถ่ถอน ฿${Game.redeemCost(selected)}<br>เจ้าของ: ${owner === undefined ? "ไม่มี" : esc(g.players[owner].name)}</small>`;
@@ -277,6 +336,7 @@
       $("controls").hidden = false;
       renderActions(g);
       renderDetail(g);
+      renderGift(g);
       $("log").innerHTML = g.log.slice(-30).reverse().map((m) => `<li>${esc(m)}</li>`).join("");
     }
 

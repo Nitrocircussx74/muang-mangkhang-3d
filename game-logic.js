@@ -40,20 +40,16 @@
   const isDeed = (pos) => Number.isInteger(pos) && BOARD[pos] !== undefined && BOARD[pos].price !== undefined;
   const groupTiles = (g) => BOARD.map((t, i) => (t.group === g ? i : -1)).filter((i) => i >= 0);
 
-  // ---------- การ์ดสุ่ม ----------
-  const CHANCE = [
-    { text: "เกาะรถลากเลื่อนไปบ้านซานต้า", move: 0 },
-    { text: "ร้องเพลงที่จัตุรัสฮอลลี่", move: 23 },
-    { text: "ดูดาวที่ยอดเขาดาวเหนือ", move: 39 },
-    { text: "แวะซื้อขนมที่ถนนลูกกวาด", move: 11 },
-    { text: "ตกรถ เดินไปสถานีถัดไป จ่ายค่าเช่าสองเท่า", nearestStation: true },
-    { text: "ลืมของ ถอยหลัง 3 ช่อง", back: 3 },
-    { text: "ขายคุกกี้ได้กำไร รับ 150", gain: 150 },
-    { text: "จอดเลื่อนผิดที่ จ่าย 50", pay: 50 },
-    { text: "เลี้ยงโกโก้ทุกคน จ่ายคนละ 25", payEach: 25 },
-    { text: "ซ่อมบำรุงอาคาร บ้านหลังละ 25 โรงแรมหลังละ 100", repair: [25, 100] },
-    { text: "หลงทางกลางพายุหิมะ", jail: true },
-    { text: "ได้ผ้าห่มวิเศษ เก็บไว้ออกจากพายุ", jailCard: true },
+  // ---------- กล่องของขวัญและการ์ดถุงเท้า ----------
+  const GIFTS = [
+    { icon: "🍬", label: "รับ ฿50", gain: 50 },
+    { icon: "🧾", label: "ปรับ ฿50", pay: 50 },
+    { icon: "🎁", label: "รับ ฿100", gain: 100 },
+    { icon: "🧊", label: "ปรับ ฿100", pay: 100 },
+    { icon: "💰", label: "รับ ฿200", gain: 200 },
+    { icon: "🔥", label: "ปรับ ฿150", pay: 150 },
+    { icon: "🧣", label: "ผ้าห่มวิเศษ", jailCard: true },
+    { icon: "❄️", label: "ปรับ ฿200", pay: 200 },
   ];
   const FUND = [
     { text: "ชนะประกวดแต่งบ้านคริสต์มาส รับ 100", gain: 100 },
@@ -103,7 +99,8 @@
       turn: 0, round: 1, maxRounds: opts.maxRounds || 0,
       phase: "roll", dice: [1, 1], rollSeq: 0, doubles: 0, again: false,
       debts: [], pendingMove: 0, auction: null, winner: null, version: 0, built: false, landed: false, events: [],
-      decks: { chance: shuffle(CHANCE.length, rng), fund: shuffle(FUND.length, rng) },
+      gift: null,
+      decks: { fund: shuffle(FUND.length, rng) },
       log: ["เริ่มเกม ตาของ " + names[0]],
     };
   }
@@ -180,6 +177,7 @@
     switch (a.type) {
       case "roll": return s.phase === "roll";
       case "payJail": return s.phase === "roll" && p.inJail && p.cash >= JAIL_FINE;
+      case "spin": return s.phase === "gift";
       case "useCard": return s.phase === "roll" && p.inJail && p.jailCards > 0;
       case "buy": return s.phase === "buy" && p.cash >= BOARD[p.pos].price;
       case "decline": return s.phase === "buy";
@@ -236,12 +234,14 @@
     } else if (s.phase === "debt") afterMove(s);
   }
 
+  const salaryFor = (laps) => Math.min(MAX_SALARY, GO_SALARY + LAP_BONUS * (laps || 0));
+
   function moveTo(s, p, pos, passGo) {
     if (passGo && pos < p.pos) {
-      const salary = Math.min(MAX_SALARY, GO_SALARY + LAP_BONUS * (p.laps || 0));
+      const salary = salaryFor(p.laps);
       p.cash += salary;
       p.laps = (p.laps || 0) + 1;
-      const text = p.name + " ครบรอบที่ " + p.laps + " รับ " + salary;
+      const text = p.name + " ครบรอบที่ " + p.laps + " รับ ฿" + salary + " · รอบหน้ารับ ฿" + salaryFor(p.laps);
       say(s, text);
       announce(s, "gain", text);
     }
@@ -249,10 +249,10 @@
   }
   function moveBy(s, p, steps, rng) {
     moveTo(s, p, (p.pos + steps) % 40, true);
-    land(s, p, rng, 1);
+    land(s, p, rng);
   }
 
-  function land(s, p, rng, rentFactor) {
+  function land(s, p, rng) {
     const t = BOARD[p.pos];
     say(s, p.name + " ตกช่อง " + t.name);
     s.landed = true;
@@ -260,24 +260,23 @@
     if (isDeed(p.pos)) {
       const o = s.owner[p.pos];
       if (o === undefined) s.phase = "buy";
-      else if (o !== p.id) charge(s, p.id, o, rent(s, p.pos, s.dice[0] + s.dice[1]) * rentFactor, "ค่าเช่า " + t.name + (tollRate(s) > 1 ? " x" + tollRate(s) : ""));
+      else if (o !== p.id) charge(s, p.id, o, rent(s, p.pos, s.dice[0] + s.dice[1]), "ค่าเช่า " + t.name + (tollRate(s) > 1 ? " x" + tollRate(s) : ""));
     } else if (t.type === "tax") charge(s, p.id, null, t.amount, t.name);
     else if (t.type === "gotojail") { goToJail(s, p); afterMove(s); }
-    else if (t.type === "chance" || t.type === "fund") drawCard(s, p, t.type, rng);
+    else if (t.type === "chance") s.phase = "gift";
+    else if (t.type === "fund") drawCard(s, p, rng);
     settle(s, rng);
   }
 
-  function drawCard(s, p, kind, rng) {
-    const deck = s.decks[kind], i = deck.shift();
+  function drawCard(s, p, rng) {
+    const deck = s.decks.fund, i = deck.shift();
     deck.push(i);
-    const c = (kind === "chance" ? CHANCE : FUND)[i];
+    const c = FUND[i];
     announce(s, "card", p.name + " จับการ์ด: " + c.text);
-    const others = alive(s).filter((o) => o.id !== p.id);
     say(s, "การ์ด: " + c.text);
     if (c.gain) p.cash += c.gain;
     if (c.pay) charge(s, p.id, null, c.pay, "การ์ด");
-    if (c.payEach) others.forEach((o) => charge(s, p.id, o.id, c.payEach, "การ์ด"));
-    if (c.collectEach) others.forEach((o) => charge(s, o.id, p.id, c.collectEach, "การ์ด"));
+    if (c.collectEach) alive(s).filter((o) => o.id !== p.id).forEach((o) => charge(s, o.id, p.id, c.collectEach, "การ์ด"));
     if (c.repair) {
       const cost = owned(s, p.id).reduce((n, pos) =>
         n + (level(s, pos) === 5 ? c.repair[1] : level(s, pos) * c.repair[0]), 0);
@@ -285,13 +284,20 @@
     }
     if (c.jailCard) p.jailCards += 1;
     if (c.jail) { goToJail(s, p); afterMove(s); }
-    if (c.move !== undefined) { moveTo(s, p, c.move, true); land(s, p, rng, 1); }
-    if (c.back) { p.pos = (p.pos - c.back + 40) % 40; land(s, p, rng, 1); }
-    if (c.nearestStation) {
-      const next = [5, 15, 25, 35].find((x) => x > p.pos) ?? 5;
-      moveTo(s, p, next, true);
-      land(s, p, rng, 2);
-    }
+    if (c.move !== undefined) { moveTo(s, p, c.move, true); land(s, p, rng); }
+  }
+
+  function spin(s, p, rng) {
+    const index = Math.floor(rng() * GIFTS.length), g = GIFTS[index];
+    s.gift = { seq: (s.gift?.seq || 0) + 1, index, by: p.id };
+    const text = p.name + " เปิดกล่องของขวัญ: " + g.label;
+    say(s, text);
+    announce(s, "card", text);
+    afterMove(s);
+    if (g.gain) p.cash += g.gain;
+    if (g.pay) charge(s, p.id, null, g.pay, "กล่องของขวัญ");
+    if (g.jailCard) p.jailCards += 1;
+    settle(s, rng);
   }
 
   function roll(s, rng) {
@@ -411,6 +417,7 @@
     const p = s.players[id], pos = action.pos;
     switch (action.type) {
       case "roll": roll(s, rng); break;
+      case "spin": spin(s, p, rng); break;
       case "payJail": p.cash -= JAIL_FINE; p.inJail = false; say(s, p.name + " จ่ายค่าปรับพ้นพายุหิมะ"); break;
       case "useCard": p.jailCards -= 1; p.inJail = false; say(s, p.name + " ใช้ผ้าห่มวิเศษ"); break;
       case "buy":
@@ -465,6 +472,7 @@
     const first = (type) => mine.map((pos) => ({ type, pos })).find((a) => can(s, id, a));
     const pick = (...list) => list.find((a) => a && can(s, id, a));
     if (s.phase === "debt") return pick({ type: "bankrupt" }) || first("mortgage") || first("sell");
+    if (s.phase === "gift") return { type: "spin" };
     if (s.phase === "auction") {
       const price = BOARD[s.auction.pos].price;
       const amount = s.auction.bid + 10;
@@ -480,12 +488,12 @@
   /** สิ่งที่ Host กดแทนเมื่อหมดเวลา: เลือกทางที่ไม่ใช้เงินเพิ่ม */
   function timeoutAction(s) {
     if (s.phase === "debt") return botAction(s);
-    const type = { roll: "roll", buy: "decline", auction: "pass", end: "endTurn" }[s.phase];
+    const type = { roll: "roll", gift: "spin", buy: "decline", auction: "pass", end: "endTurn" }[s.phase];
     return type ? { type } : null;
   }
 
   const Game = {
-    BOARD, GROUPS, JAIL_FINE, assignCharacters, createGame, apply, can, actor, botAction, timeoutAction,
+    BOARD, GROUPS, GIFTS, JAIL_FINE, salaryFor, assignCharacters, createGame, apply, can, actor, botAction, timeoutAction,
     rent, tollRate, owned, level, netWorth, raisable, redeemCost, isDeed,
   };
   if (typeof module !== "undefined") module.exports = Game;
