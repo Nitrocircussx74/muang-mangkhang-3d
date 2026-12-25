@@ -11,6 +11,18 @@
   const cleanName = (name) => String(name || "").trim().slice(0, 16) || "ผู้เล่น";
   const cleanCode = (code) => String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
 
+  const CHAT_LENGTH = 120, CHAT_KEEP = 50, CHAT_BURST = 5, CHAT_WINDOW_MS = 10000;
+  const cleanChat = (text) => (typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, CHAT_LENGTH) : "");
+  /** คืน false เมื่อส่งเกิน CHAT_BURST ข้อความใน CHAT_WINDOW_MS */
+  function chatLimiter() {
+    let sent = [];
+    return () => {
+      const recent = sent.filter((at) => Date.now() - at < CHAT_WINDOW_MS), allowed = recent.length < CHAT_BURST;
+      sent = allowed ? [...recent, Date.now()] : recent;
+      return allowed;
+    };
+  }
+
   const store = {
     get(area, key) { try { return JSON.parse(window[area].getItem(key)); } catch (e) { return null; } },
     set(area, key, value) {
@@ -23,7 +35,7 @@
   const isHostTab = (code) => !!store.get("sessionStorage", "mm3_ishost_" + code);
 
   // ---------- Host ----------
-  function createHost({ code, name, onView, onStatus }) {
+  function createHost({ code, name, onView, onStatus, onChat }) {
     const resumed = !!code;
     const roomCode = code || randomText(6);
     const key = "mm3_host_" + roomCode;
@@ -37,6 +49,8 @@
     let deadline = 0, clockKey = "", clockTimer = null, sceneMs = 0;
     const links = new Map(); // conn -> { token, seen }
     let peer = null, botTimer = null, retries = 0, closed = false;
+    let chat = [];
+    const limiters = new Map(); // token -> ตัวจำกัดความถี่แชต
 
     const seatOf = (token) => seats.findIndex((s) => s.token === token);
     const view = (you) => ({
@@ -111,6 +125,17 @@
       sync();
     }
 
+    function talk(i, raw) {
+      const text = cleanChat(raw), { token, name: from } = seats[i];
+      if (!limiters.has(token)) limiters.set(token, chatLimiter());
+      if (!text || !limiters.get(token)()) return false;
+      const item = { id: Math.max(Date.now(), (chat.at(-1)?.id ?? 0) + 1), seat: i, name: from, text };
+      chat = [...chat, item].slice(-CHAT_KEEP);
+      links.forEach((_, conn) => send(conn, { t: "chat", items: [item] }));
+      onChat([item]);
+      return true;
+    }
+
     function hello(conn, msg) {
       let i = typeof msg.token === "string" ? seatOf(msg.token) : -1;
       // token จาก localStorage ของแท็บอื่นที่ยังเล่นอยู่ = คนใหม่ ไม่ใช่การรีเฟรช
@@ -133,6 +158,7 @@
       seats[i].connected = true;
       seats[i].bot = false;
       send(conn, { t: "welcome", token: seats[i].token });
+      if (chat.length) send(conn, { t: "chat", items: chat, history: true });
       sync();
     }
 
@@ -154,6 +180,7 @@
       const i = seatOf(link.token);
       if (msg.t === "pick" && i >= 0) return choose(i, msg.character);
       if (msg.t === "rename" && i >= 0) return rename(i, msg.name);
+      if (msg.t === "chat" && i >= 0) return talk(i, msg.text);
       // v ต้องตรง กันคำสั่งซ้ำ/คำสั่งค้างจากภาพเก่า
       if (msg.t === "action" && game && i >= 0 && msg.v === game.version) act(i, msg.action);
     }
@@ -198,6 +225,7 @@
       action: (action) => game && act(0, action),
       pick: (character) => choose(0, character),
       rename: (name) => rename(0, name),
+      chat: (text) => talk(0, text),
       start(rounds, limit, size) {
         if (game && game.phase !== "over") return;
         seats = seats.filter((s) => s.connected || s.bot);
@@ -219,8 +247,9 @@
   }
 
   // ---------- ผู้ร่วมเล่น ----------
-  function joinRoom({ code, name, onView, onStatus }) {
+  function joinRoom({ code, name, onView, onStatus, onChat }) {
     const key = "mm3_token_" + code;
+    const allowChat = chatLimiter();
     let peer = null, conn = null, lastSeen = Date.now(), version = 0, closed = false, retryTimer = null;
 
     function retry(text) {
@@ -259,7 +288,8 @@
       } else if (msg.t === "view") {
         version = msg.view.game ? msg.view.game.version : 0;
         onView(msg.view);
-      } else if (msg.t === "reject") {
+      } else if (msg.t === "chat") onChat(msg.items, !!msg.history);
+      else if (msg.t === "reject") {
         closed = true;
         onStatus("error", msg.reason);
         peer.destroy();
@@ -278,10 +308,15 @@
     return {
       action(action) { if (conn && conn.open) conn.send({ t: "action", action, v: version }); },
       pick(character) { if (conn && conn.open) conn.send({ t: "pick", character }); },
+      chat(text) {
+        if (!conn?.open || !cleanChat(text) || !allowChat()) return false;
+        conn.send({ t: "chat", text: cleanChat(text) });
+        return true;
+      },
       rename(next) { if (conn && conn.open) conn.send({ t: "rename", name: next }); },
       close() { closed = true; clearInterval(heartbeat); clearTimeout(retryTimer); if (peer) peer.destroy(); },
     };
   }
 
-  window.Net = { AUTO_MS, AUTO_PHASES, createHost, joinRoom, cleanCode, cleanName, hasHostRecord, isHostTab };
+  window.Net = { CHAT_LENGTH, AUTO_MS, AUTO_PHASES, createHost, joinRoom, cleanCode, cleanName, hasHostRecord, isHostTab };
 })();

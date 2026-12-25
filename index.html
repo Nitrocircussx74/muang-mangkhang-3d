@@ -72,6 +72,17 @@
     <div id="rollResult" class="glass" hidden></div>
   </div>
 
+  <aside id="talk" hidden>
+    <button id="chatToggle" class="glass" aria-expanded="false">💬 แชต<b id="unread" hidden></b></button>
+  </aside>
+  <section id="chat" class="glass" hidden>
+    <header><b>💬 แชต</b><button id="chatClose" aria-label="ปิดแชต">✕</button></header>
+    <ol id="messages" aria-live="polite"></ol>
+    <div id="quick"></div>
+    <form id="chatForm"><input id="chatText" placeholder="พิมพ์ข้อความ" autocomplete="off" aria-label="ข้อความแชต"><button class="primary">ส่ง</button></form>
+    <small id="chatHint" role="status"></small>
+  </section>
+
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
     integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
   <script src="game-logic.js"></script>
@@ -97,7 +108,10 @@
       console.error("เปิด WebGL ไม่ได้", e);
     }
 
-    const show = (screen) => ["lobby", "room", "hud"].forEach((id) => { $(id).hidden = id !== screen; });
+    const show = (screen) => {
+      ["lobby", "room", "hud"].forEach((id) => { $(id).hidden = id !== screen; });
+      $("talk").hidden = screen === "lobby";
+    };
     function status(kind, text) {
       $("status").className = "status " + kind;
       $("status").textContent = text;
@@ -120,14 +134,68 @@
       session?.close();
       show("room");
       $("roomCode").textContent = code || "กำลังสร้าง…";
-      session = Net.createHost({ code, name: myName(), onStatus: status, onView: (v) => { setUrl(v.code); onView(v); } });
+      session = Net.createHost({ code, name: myName(), onStatus: status, onChat, onView: (v) => { setUrl(v.code); onView(v); } });
     }
     function join(code) {
       session?.close();
       setUrl(code);
       show("room");
       $("roomCode").textContent = code;
-      session = Net.joinRoom({ code, name: myName(), onStatus: status, onView });
+      session = Net.joinRoom({ code, name: myName(), onStatus: status, onChat, onView });
+    }
+
+    // ---------- แชต ----------
+    const BUBBLE_MS = 5000, CHAT_SHOWN = 50, QUICK = ["😂", "😭", "👏", "😡", "เร็วๆ หน่อย", "ขอบคุณ"];
+    let messages = [], unread = 0, bubbles = {};
+    $("chatText").maxLength = Net.CHAT_LENGTH;
+    $("quick").innerHTML = QUICK.map((text) => `<button data-quick="${text}">${text}</button>`).join("");
+    function onChat(items, history = false) {
+      const last = messages.at(-1)?.id ?? 0, fresh = items.filter((m) => m.id > last);
+      if (!fresh.length) return;
+      messages = [...messages, ...fresh].slice(-CHAT_SHOWN);
+      const box = $("messages");
+      box.innerHTML = messages.map((m) => `<li><b style="color:${COLORS[m.seat]}">${esc(m.name)}</b> ${esc(m.text)}</li>`).join("");
+      box.scrollTop = box.scrollHeight;
+      if (history) return;
+      const others = fresh.filter((m) => m.seat !== view?.you);
+      if (others.length) Sfx.play("chat");
+      if ($("chat").hidden) unread += others.length;
+      fresh.forEach((m) => {
+        bubbles = { ...bubbles, [m.seat]: m };
+        setTimeout(() => {
+          if (bubbles[m.seat] !== m) return;
+          bubbles = { ...bubbles, [m.seat]: null };
+          paintTalk();
+        }, BUBBLE_MS);
+      });
+      paintTalk();
+    }
+    function openChat(open) {
+      $("chat").hidden = !open;
+      $("chatToggle").setAttribute("aria-expanded", open);
+      if (open) {
+        unread = 0;
+        $("messages").scrollTop = $("messages").scrollHeight;
+        $("chatText").focus();
+      }
+      paintTalk();
+    }
+    function sendChat(text) {
+      const sent = session.chat(text);
+      $("chatHint").textContent = sent ? "" : "ส่งไม่ได้ อาจส่งถี่เกินไปหรือหลุดจากห้อง รอสักครู่แล้วลองใหม่";
+      return sent;
+    }
+    /** แต่งรายชื่อที่วาดไว้แล้ว จะได้ไม่ต้องรอฉาก 3D เล่นจบ */
+    function paintTalk() {
+      $("unread").hidden = !unread;
+      $("unread").textContent = unread > 9 ? "9+" : unread;
+      document.querySelectorAll("[data-seat]").forEach((el) => {
+        el.querySelector(".bubble")?.remove();
+        const m = bubbles[el.dataset.seat];
+        if (!m) return;
+        const bubble = Object.assign(document.createElement("p"), { className: "bubble", textContent: "💬 " + m.text });
+        el.append(bubble);
+      });
     }
 
     async function onView(v) {
@@ -353,9 +421,10 @@
     function renderRoom() {
       $("roomCode").textContent = view.code;
       $("seats").innerHTML = view.seats.map((s, i) => `
-        <li><span class="dot" style="background:${COLORS[i]}">${TOKENS[s.character] ?? "❔"}</span><b>${esc(s.name)}</b>
+        <li data-seat="${i}"><span class="dot" style="background:${COLORS[i]}">${TOKENS[s.character] ?? "❔"}</span><b>${esc(s.name)}</b>
         ${i === 0 ? "<em>Host</em>" : ""}${i === view.you ? "<em>คุณ</em>" : ""}<span>${seatState(s)}</span>
         ${view.isHost && !s.connected ? `<button data-kick="${i}">นำออก</button>` : ""}</li>`).join("");
+      paintTalk();
       const mine = view.seats[view.you]?.character;
       $("characters").innerHTML = TOKENS.map((icon, c) => {
         const taken = view.seats.some((s, i) => i !== view.you && s.character === c);
@@ -377,7 +446,7 @@
           return `<button class="deed ${g.mortgaged[pos] ? "off" : ""}" data-pos="${pos}" style="border-left-color:${color}">${g.mortgaged[pos] ? "🔒 " : ""}${t.name}</button>`;
         }).join("");
         const now = p.id === g.turn && g.phase !== "over";
-        return `<article class="player glass ${now ? "turn" : ""} ${p.bankrupt ? "out" : ""}" style="--c:${COLORS[p.id]}">
+        return `<article data-seat="${p.id}" class="player glass ${now ? "turn" : ""} ${p.bankrupt ? "out" : ""}" style="--c:${COLORS[p.id]}">
           ${now ? `<em class="now">▶ ${p.id === view.you ? "ตาคุณ" : "กำลังเล่น"}</em>` : ""}
           <header><span class="dot" style="background:${COLORS[p.id]}">${TOKENS[p.character]}</span>
             <b title="${esc(p.name)}">${esc(p.name)}</b>${p.id === view.you ? "<em>(คุณ)</em>" : ""}
@@ -388,6 +457,7 @@
           ${view.isHost && !seat.connected && !seat.bot && !p.bankrupt ? `<button data-takeover="${p.id}">ให้บอทเล่นแทน</button>` : ""}
         </article>`;
       }).join("");
+      paintTalk();
       $("players").querySelector(".turn")?.scrollIntoView({ block: "nearest" });
     }
 
@@ -530,6 +600,9 @@
       else if (d.kick !== undefined) session.kick(Number(d.kick));
       else if (d.character !== undefined) session.pick(Number(d.character));
       else if (el.classList.contains("close")) { selected = null; scene.select(null); $("detail").hidden = true; }
+      else if (d.quick) sendChat(d.quick);
+      else if (el.id === "chatToggle") openChat($("chat").hidden);
+      else if (el.id === "chatClose") openChat(false);
       else if (el.id === "winClose") $("win").hidden = true;
       else if (el.id === "fallOk") closeFall();
       else if (el.id === "rewardOk") $("reward").hidden = true;
@@ -546,6 +619,10 @@
       }
     });
 
+    $("chatForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      if ($("chatText").value.trim() && sendChat($("chatText").value)) $("chatText").value = "";
+    });
     $("renameForm").addEventListener("submit", (e) => {
       e.preventDefault();
       const name = $("newName").value.trim();
