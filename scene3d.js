@@ -552,9 +552,30 @@ function create(container, onPick) {
       await hop(token, spot(state, id, pos), ms, 0.55);
     }
   }
+  function moveCamera(position, target, ms) {
+    const from = camera.position.clone(), look = controls.target.clone();
+    return tween(ms, (p) => {
+      const e = p * (2 - p);
+      camera.position.lerpVectors(from, position, e);
+      controls.target.lerpVectors(look, target, e);
+    });
+  }
+  /** ซูมเข้าหาลูกเต๋ากลางจอ โชว์แต้มรวมครู่หนึ่ง แล้วคืนฉากเดิม */
+  async function showRoll(values) {
+    const back = [camera.position.clone(), controls.target.clone()];
+    const look = new THREE.Vector3(0, 0.6, 1.5), k = Math.max(1, 1.1 / camera.aspect);
+    moveCamera(new THREE.Vector3(0, 5.4 * k, 4.6 * k).add(look), look, 450);
+    dice.forEach((d) => d.scale.setScalar(1.5));
+    await rollDice(values);
+    window.dispatchEvent(new CustomEvent("dice-result", { detail: values }));
+    await tween(1100, () => {});
+    window.dispatchEvent(new CustomEvent("dice-result", { detail: null }));
+    dice.forEach((d) => { d.scale.setScalar(1); d.position.y = 0.4; });
+    if (!follow) await moveCamera(back[0], back[1], 450); // ผู้เล่นหมุนกล้องไว้เอง คืนมุมเดิม
+  }
   function rollDice(values) {
     return Promise.all(dice.map((d, i) => {
-      const end = new THREE.Vector3((i ? 0.75 : -0.75) + Math.random() * 0.4 - 0.2, 0.4, 1 + Math.random() * 0.9);
+      const end = new THREE.Vector3((i ? 0.8 : -0.8) + Math.random() * 0.3 - 0.15, 0.6, 1.3 + Math.random() * 0.4);
       const start = new THREE.Vector3(end.x + 3.5, 3.5, end.z + 1.2); // เข้าจากด้านหน้า ไม่ผ่านต้นไม้
       const final = faceUp(values[i], Math.random() * Math.PI * 2);
       const axis = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
@@ -615,12 +636,14 @@ function create(container, onPick) {
     shown = state;
     // ถ้าสถานะค้างคิวเยอะ (บอทเล่นเร็ว) ข้ามแอนิเมชันเพื่อให้ตามทัน
     if (pending <= 2) {
-      if (state.rollSeq !== before.rollSeq) await rollDice(state.dice);
+      const rolled = state.rollSeq !== before.rollSeq;
+      if (rolled) await showRoll(state.dice);
       turnRing.visible = false;
       for (const p of state.players) {
         const from = before.players[p.id].pos;
         if (!p.bankrupt && from !== p.pos) await walk(state, p.id, from, p.pos);
       }
+      if (rolled && follow && followed === null) await resetCamera(); // ทอยแล้วไม่ได้เดิน
     } else dice.forEach((d, i) => d.quaternion.copy(faceUp(state.dice[i], i)));
     const moved = followed !== null;
     settle(state, true);

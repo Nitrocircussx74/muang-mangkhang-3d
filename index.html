@@ -49,6 +49,7 @@
     <section id="detail" class="glass" hidden></section>
     <section id="controls" class="glass"><div id="dice"></div><div id="actions"></div></section>
     <ul id="log" class="glass"></ul>
+    <div id="rollResult" class="glass" hidden></div>
   </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
@@ -64,7 +65,7 @@
     const COLORS = ["#ff5a3c", "#2f9bff", "#21c07a", "#b15cff"];
     const TOKENS = ["🦌", "⛄", "🛷", "🍪"];
     const FACES = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
-    let session = null, view = null, selected = null, scene = null, busy = false, seen = 0;
+    let session = null, view = null, selected = null, scene = null, busy = false, seen = 0, rollSeq = 0;
 
     try {
       if (Scene3D) scene = Scene3D.create($("stage"), pick);
@@ -111,6 +112,9 @@
       show("hud");
       const ticket = ++seen;
       busy = true;
+      $("controls").hidden = v.game.rollSeq !== rollSeq; // ระหว่างทอยไม่ให้แผงบังลูกเต๋า
+      if (v.game.rollSeq !== rollSeq) $("controls").classList.remove("center");
+      rollSeq = v.game.rollSeq;
       $("actions").innerHTML = '<p class="watch">…</p>';
       await scene.update(v.game);
       if (ticket !== seen) return; // มีสถานะใหม่กว่าแล้ว
@@ -159,6 +163,8 @@
     /** ปุ่มแสดงเฉพาะคนที่ถึงคิว คนอื่นเป็นโหมดดู */
     function renderActions(g) {
       const who = Game.actor(g), me = g.players[view.you];
+      // ถึงตาทอย: ย้ายแผงปุ่มมาไว้กลางจอ
+      $("controls").classList.toggle("center", g.phase === "roll" && who === view.you);
       $("dice").textContent = g.rollSeq ? g.dice.map((d) => FACES[d - 1]).join(" ") : "";
       if (g.phase === "over") {
         $("turnInfo").textContent = "🏆 " + g.players[g.winner].name + " เป็นผู้ชนะ";
@@ -211,10 +217,16 @@
     function renderHud() {
       const g = view.game;
       renderPlayers(g);
+      $("controls").hidden = false;
       renderActions(g);
       renderDetail(g);
       $("log").innerHTML = g.log.slice(-30).reverse().map((m) => `<li>${esc(m)}</li>`).join("");
     }
+
+    window.addEventListener("dice-result", ({ detail }) => {
+      $("rollResult").hidden = !detail;
+      if (detail) $("rollResult").innerHTML = `<b>${detail[0] + detail[1]}</b><span>${detail[0]} + ${detail[1]}${detail[0] === detail[1] ? " · เบิ้ล!" : ""}</span>`;
+    });
 
     // ---------- ปุ่ม ----------
     async function copyLink() {
