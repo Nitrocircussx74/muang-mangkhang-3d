@@ -125,3 +125,5 @@ nav { top: 10px; right: 10px; display: flex; gap: 6px; }
 #reward h2 { margin: 6px 0; font-size: 34px; color: var(--gold); }
 #reward p { margin: 6px 0 18px; font-size: 30px; font-weight: 700; color: #5be49b; }
 #reward button { font-size: 20px; padding: 12px 40px; }
+#reward > div.fine { border-color: #ff5a5a; box-shadow: 0 0 50px #ff3b3b; }
+#reward .fine h2, #reward .fine p { color: #ff8a8a; }

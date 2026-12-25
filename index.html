@@ -191,10 +191,11 @@
     ["pointerdown", "keydown"].forEach((type) => document.addEventListener(type, stopAlert));
     function showReward(gift) {
       const won = Game.GIFTS[gift.index];
-      if (won.pay || gift.by !== view.you) return;
-      $("reward").innerHTML = `<div class="glass"><span>${won.icon}</span><h2>ยินดีด้วย!</h2><p>${won.jailCard ? "คุณได้รับผ้าห่มวิเศษ" : "คุณได้รับ ฿" + won.gain}</p><button id="rewardOk" class="primary">รับทราบ</button></div>`;
+      if (gift.by !== view.you) return;
+      const fine = !!won.pay;
+      $("reward").innerHTML = `<div class="glass ${fine ? "fine" : ""}"><span>${won.icon}</span><h2>${fine ? "โดนปรับ!" : "ยินดีด้วย!"}</h2><p>${fine ? "คุณโดนปรับ ฿" + won.pay : won.jailCard ? "คุณได้รับผ้าห่มวิเศษ" : "คุณได้รับ ฿" + won.gain}</p><button id="rewardOk" class="primary">รับทราบ</button></div>`;
       $("reward").hidden = false;
-      Sfx.play("win");
+      Sfx.play(fine ? "pay" : "win");
       clearTimeout(rewardTimer);
       rewardTimer = setTimeout(() => { $("reward").hidden = true; }, 4000);
     }
@@ -323,7 +324,7 @@
         $("actions").innerHTML = view.isHost ? '<button id="again" class="primary">เล่นใหม่</button>' : "รอ Host เริ่มเกมใหม่";
         return;
       }
-      const WHAT = { roll: "ทอยเต๋า", gift: "สุ่มของขวัญ", buy: "ตัดสินใจซื้อ", auction: "ประมูล", debt: "หาเงินใช้หนี้", end: "จบเทิร์น" };
+      const WHAT = { roll: "ทอยเต๋า", gift: "สุ่มของขวัญ", takeover: "ซื้อต่อหรือไม่", buy: "ตัดสินใจซื้อ", auction: "ประมูล", debt: "หาเงินใช้หนี้", end: "จบเทิร์น" };
       $("turnInfo").textContent = (who === view.you ? "ถึงคุณแล้ว: " : "รอ " + g.players[who].name + ": ") + WHAT[g.phase] +
         ` · รอบ ${g.round}${g.maxRounds ? "/" + g.maxRounds : ""} · ค่าผ่านทาง x${Game.tollRate(g)}`;
       let html = "";
@@ -342,6 +343,10 @@
       } else if (g.phase === "auction") {
         html += [1, 10, 50, 100].map((n) => button({ type: "bid", amount: g.auction.bid + n }, `+${n} = ฿${g.auction.bid + n}`)).join("") +
           button({ type: "pass" }, "ผ่าน");
+      } else if (g.phase === "takeover") {
+        const t = Game.boardOf(g)[g.offer], price = Game.takeoverPrice(g, g.offer), lv = Game.level(g, g.offer);
+        html += `<p>ซื้อต่อ <b>${t.name}</b>${lv ? " พร้อมบ้าน " + lv + " หลัง" : ""} จาก ${esc(g.players[g.owner[g.offer]].name)} ไหม</p>` +
+          button({ type: "takeover" }, `ซื้อต่อ ฿${price}`, 'class="primary"') + button({ type: "skip" }, "ไม่ซื้อ");
       } else if (g.phase === "debt") html += debtPanel(g);
       else if (g.phase === "end") html += button({ type: "endTurn" }, "จบเทิร์น", 'class="primary"');
       // ปุ่มสร้างบ้านลัด: ช่องที่สร้างได้ตอนนี้

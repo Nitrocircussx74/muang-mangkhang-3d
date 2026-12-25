@@ -112,7 +112,7 @@
       turn: 0, round: 1, maxRounds: opts.maxRounds || 0,
       phase: "roll", dice: [1, 1], rollSeq: 0, doubles: 0, again: false,
       debts: [], pendingMove: 0, auction: null, winner: null, version: 0, built: false, landed: false, events: [],
-      gift: null, size: opts.size === "small" ? "small" : "large",
+      gift: null, offer: null, size: opts.size === "small" ? "small" : "large",
       decks: { fund: shuffle(FUND.length, rng) },
       log: ["เริ่มเกม ตาของ " + names[0]],
     };
@@ -124,6 +124,10 @@
   const level = (s, pos) => Math.min(HOTEL, s.houses[pos] || 0); // ห้องที่เซฟไว้ก่อนลดขั้นอาจมีค่าเกิน
   const hasGroup = (s, id, g) => groupTiles(s, g).every((pos) => s.owner[pos] === id);
   const redeemCost = (s, pos) => Math.ceil((boardOf(s)[pos].price / 2) * 1.1);
+  const takeoverPrice = (s, pos) => {
+    const t = boardOf(s)[pos];
+    return 2 * (t.price + (t.type === "street" ? level(s, pos) * GROUPS[t.group].cost : 0));
+  };
   const tollRate = (s) => Math.min(8, 2 ** Math.floor((s.round - 1) / 2));
 
   const rent = (s, pos, diceSum) => baseRent(s, pos, diceSum) * tollRate(s);
@@ -191,6 +195,8 @@
       case "roll": return s.phase === "roll";
       case "payJail": return s.phase === "roll" && p.inJail && p.cash >= JAIL_FINE;
       case "spin": return s.phase === "gift";
+      case "takeover": return s.phase === "takeover" && p.cash >= takeoverPrice(s, s.offer);
+      case "skip": return s.phase === "takeover";
       case "useCard": return s.phase === "roll" && p.inJail && p.jailCards > 0;
       case "buy": return s.phase === "buy" && p.cash >= boardOf(s)[p.pos].price;
       case "decline": return s.phase === "buy";
@@ -244,7 +250,20 @@
       const steps = s.pendingMove;
       s.pendingMove = 0;
       moveBy(s, s.players[s.turn], steps, rng);
-    } else if (s.phase === "debt") afterMove(s);
+    } else {
+      if (s.phase === "debt") afterMove(s);
+      offerTakeover(s);
+    }
+  }
+
+  /** จ่ายค่าผ่านทางแล้วยังมีเงินพอ = ถามว่าจะซื้อต่อไหม ยกเว้นช่องที่มีโรงแรม */
+  function offerTakeover(s) {
+    const pos = s.offer, p = s.players[s.turn];
+    if (pos == null) return;
+    const open = !p.bankrupt && s.owner[pos] !== undefined && s.owner[pos] !== p.id && !s.mortgaged[pos] &&
+      level(s, pos) < HOTEL && p.cash >= takeoverPrice(s, pos);
+    if (open) s.phase = "takeover";
+    else s.offer = null;
   }
 
   const salaryFor = (laps) => Math.min(MAX_SALARY, GO_SALARY + LAP_BONUS * (laps || 0));
@@ -273,7 +292,10 @@
     if (isDeed(s, p.pos)) {
       const o = s.owner[p.pos];
       if (o === undefined) s.phase = "buy";
-      else if (o !== p.id) charge(s, p.id, o, rent(s, p.pos, s.dice[0] + s.dice[1]), "ค่าเช่า " + t.name + (tollRate(s) > 1 ? " x" + tollRate(s) : ""));
+      else if (o !== p.id && !s.mortgaged[p.pos]) {
+        charge(s, p.id, o, rent(s, p.pos, s.dice[0] + s.dice[1]), "ค่าเช่า " + t.name + (tollRate(s) > 1 ? " x" + tollRate(s) : ""));
+        s.offer = p.pos;
+      }
     } else if (t.type === "tax") charge(s, p.id, null, t.amount, t.name);
     else if (t.type === "gotojail") { goToJail(s, p); afterMove(s); }
     else if (t.type === "chance") s.phase = "gift";
@@ -418,7 +440,7 @@
       const best = alive(s).reduce((a, b) => (netWorth(s, b.id) > netWorth(s, a.id) ? b : a));
       return declareWinner(s, best.id, " ด้วยทรัพย์สินรวมสูงสุดเมื่อครบ " + s.maxRounds + " รอบ");
     }
-    s.turn = next; s.built = false; s.landed = false; s.doubles = 0; s.again = false; s.phase = "roll";
+    s.turn = next; s.offer = null; s.built = false; s.landed = false; s.doubles = 0; s.again = false; s.phase = "roll";
     say(s, "— ตาของ " + s.players[next].name);
   }
 
@@ -431,6 +453,16 @@
     switch (action.type) {
       case "roll": roll(s, rng); break;
       case "spin": spin(s, p, rng); break;
+      case "takeover": {
+        const at = s.offer, price = takeoverPrice(s, at), seller = s.players[s.owner[at]];
+        p.cash -= price; seller.cash += price; s.owner[at] = id; s.offer = null;
+        const text = p.name + " ซื้อต่อ " + boardOf(s)[at].name + " จาก " + seller.name + " ราคา " + price;
+        say(s, text); announce(s, "buy", text);
+        afterMove(s);
+        if (s.phase === "end") nextTurn(s);
+        break;
+      }
+      case "skip": s.offer = null; afterMove(s); break;
       case "payJail": p.cash -= JAIL_FINE; p.inJail = false; say(s, p.name + " จ่ายค่าปรับพ้นพายุหิมะ"); break;
       case "useCard": p.jailCards -= 1; p.inJail = false; say(s, p.name + " ใช้ผ้าห่มวิเศษ"); break;
       case "buy":
@@ -489,6 +521,7 @@
     const pick = (...list) => list.find((a) => a && can(s, id, a));
     if (s.phase === "debt") return pick({ type: "bankrupt" }) || first("mortgage") || first("sell");
     if (s.phase === "gift") return { type: "spin" };
+    if (s.phase === "takeover") return p.cash - takeoverPrice(s, s.offer) >= 500 ? { type: "takeover" } : { type: "skip" };
     if (s.phase === "auction") {
       const price = boardOf(s)[s.auction.pos].price;
       const amount = s.auction.bid + 10;
@@ -504,13 +537,13 @@
   /** สิ่งที่ Host กดแทนเมื่อหมดเวลา: เลือกทางที่ไม่ใช้เงินเพิ่ม */
   function timeoutAction(s) {
     if (s.phase === "debt") return botAction(s);
-    const type = { roll: "roll", gift: "spin", buy: "decline", auction: "pass", end: "endTurn" }[s.phase];
+    const type = { roll: "roll", gift: "spin", takeover: "skip", buy: "decline", auction: "pass", end: "endTurn" }[s.phase];
     return type ? { type } : null;
   }
 
   const Game = {
     BOARD, boardOf, HOTEL, GROUPS, GIFTS, JAIL_FINE, salaryFor, assignCharacters, createGame, apply, can, actor, botAction, timeoutAction,
-    rent, tollRate, owned, level, netWorth, raisable, redeemCost, isDeed,
+    rent, tollRate, owned, level, netWorth, raisable, redeemCost, takeoverPrice, isDeed,
   };
   if (typeof module !== "undefined") module.exports = Game;
   else root.Game = Game;

@@ -116,6 +116,7 @@ s.owner[3] = 1; s.round = 3;
 s = Game.apply(s, 0, { type: "roll" }, dice(1, 2)).state;
 assert.deepStrictEqual(kinds(s), ["pay"]);
 assert(s.events[0].text.includes("x2"));
+s = Game.apply(s, 0, { type: "skip" }).state;
 s = Game.apply(s, 0, { type: "endTurn" }).state;
 assert.deepStrictEqual(s.events, []);
 s = fresh(); s.players[0].pos = 12;
@@ -183,6 +184,29 @@ s = Game.apply(s, 0, { type: "sell", pos: 1 }).state;
 assert(s.houses[1] === 3 && s.houseBank === 29 && s.hotelBank === 12);
 s.houses[1] = 5; // ค่าจากห้องที่เซฟไว้ก่อนอัปเดต
 assert.strictEqual(Game.rent(s, 1, 3), Game.BOARD[1].rents[4]);
+
+// ซื้อต่อ: จ่ายค่าเช่าแล้วซื้อได้ในราคา 2 เท่าของที่ดินรวมบ้าน
+const visit = (set) => { const g = fresh(); g.owner[3] = 1; set?.(g); return Game.apply(g, 0, { type: "roll" }, dice(1, 2)).state; };
+s = visit((g) => { g.houses[3] = 2; });
+const toll = Game.BOARD[3].rents[2], price = (70 + 2 * 50) * 2;
+assert(s.phase === "takeover" && s.offer === 3 && Game.takeoverPrice(s, 3) === price);
+assert(!Game.can(s, 0, { type: "endTurn" }) && !Game.can(s, 1, { type: "takeover" }));
+assert.deepStrictEqual(Game.timeoutAction(s), { type: "skip" });
+let t = Game.apply(s, 0, { type: "takeover" }).state;
+assert(t.owner[3] === 0 && t.houses[3] === 2 && t.turn === 1 && t.offer === null);
+assert.strictEqual(t.players[0].cash, 1500 - toll - price);
+assert.strictEqual(t.players[1].cash, 1500 + toll + price);
+t = Game.apply(s, 0, { type: "skip" }).state;
+assert(t.owner[3] === 1 && t.phase === "end" && t.offer === null);
+assert.strictEqual(visit((g) => { g.houses[3] = 4; }).phase, "end"); // มีโรงแรม
+assert.strictEqual(visit((g) => { g.mortgaged[3] = true; }).phase, "end");
+assert.strictEqual(visit((g) => { g.players[0].cash = 100; }).phase, "end"); // เงินไม่พอซื้อ
+s = visit((g) => { g.players[0].cash = 0; g.owner[39] = 0; }); // ติดหนี้ก่อน จ่ายครบแล้วค่อยถาม
+assert.strictEqual(s.phase, "debt");
+s = Game.apply(s, 0, { type: "mortgage", pos: 39 }).state;
+assert(s.phase === "takeover" && Game.can(s, 0, { type: "takeover" }));
+s = Game.apply(fresh(), 0, { type: "roll" }, dice(1, 2)).state; // ที่ว่างไม่ใช่การซื้อต่อ
+assert(s.phase === "buy" && !Game.can(s, 0, { type: "takeover" }));
 
 // กระดานหมู่บ้าน 28 ช่อง
 const village = () => Game.createGame(["a", "b"], { size: "small" }, seeded(1));
