@@ -45,6 +45,34 @@ s = Game.apply(s, 2, { type: "pass" }).state;
 assert.strictEqual(s.owner[3], 0);
 assert.strictEqual(s.players[0].cash, 1490);
 
+// สร้างบ้านได้โดยไม่ต้องครบสี และขายได้แม้สีเดียวกันมีเจ้าของอื่นสร้างไว้
+s = Game.apply(fresh(), 0, { type: "roll" }, dice(1, 2)).state;
+s = Game.apply(s, 0, { type: "buy" }).state;
+s = Game.apply(s, 0, { type: "build", pos: 3 }).state;
+assert.strictEqual(s.houses[3], 1);
+s.owner[1] = 1; s.houses[1] = 3;
+assert(!Game.can(s, 0, { type: "build", pos: 1 }));
+assert(Game.can(s, 0, { type: "sell", pos: 3 }));
+s.houses[3] = 0;
+assert(Game.can(s, 0, { type: "mortgage", pos: 3 }));
+
+// คืนโรงแรมตอนบ้านในธนาคารไม่พอ ต้องไม่ไปขายของคนอื่น
+s.houses[3] = 5; s.houses[1] = 2; s.houseBank = 0;
+const before = s.players[0].cash;
+s = Game.apply(s, 0, { type: "sell", pos: 3 }).state;
+assert.strictEqual(s.houses[1], 2);
+assert.strictEqual(s.houses[3], undefined);
+assert.strictEqual(s.players[0].cash, before + 125);
+
+// ค่าผ่านทาง x2 ทุก 2 รอบ สูงสุด x8
+s = fresh();
+s.owner[3] = 1;
+[[1, 1], [2, 1], [3, 2], [4, 2], [5, 4], [6, 4], [7, 8], [30, 8]].forEach(([round, rate]) => {
+  s.round = round;
+  assert.strictEqual(Game.tollRate(s), rate, "รอบ " + round);
+  assert.strictEqual(Game.rent(s, 3, 3), Game.BOARD[3].rents[0] * rate, "ค่าเช่ารอบ " + round);
+});
+
 // บอทเล่นกันเอง + กดมั่ว: เกมต้องไม่ค้าง เงินไม่ติดลบ บ้านไม่หาย
 let finished = 0;
 for (let seed = 1; seed <= 600; seed++) {

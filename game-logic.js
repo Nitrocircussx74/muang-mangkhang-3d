@@ -51,7 +51,7 @@
     { text: "ขายคุกกี้ได้กำไร รับ 150", gain: 150 },
     { text: "จอดเลื่อนผิดที่ จ่าย 50", pay: 50 },
     { text: "เลี้ยงโกโก้ทุกคน จ่ายคนละ 25", payEach: 25 },
-    { text: "ซ่อมบำรุงอาคาร บ้านหลังละ 25 ปราสาทหลังละ 100", repair: [25, 100] },
+    { text: "ซ่อมบำรุงอาคาร บ้านหลังละ 25 โรงแรมหลังละ 100", repair: [25, 100] },
     { text: "หลงทางกลางพายุหิมะ", jail: true },
     { text: "ได้ผ้าห่มวิเศษ เก็บไว้ออกจากพายุ", jailCard: true },
   ];
@@ -63,7 +63,7 @@
     { text: "จับของขวัญ ทุกคนให้คุณคนละ 10", collectEach: 10 },
     { text: "ได้เงินคืนภาษี รับ 20", gain: 20 },
     { text: "ขายของเก่า รับ 45", gain: 45 },
-    { text: "ปรับปรุงทางเท้า บ้านหลังละ 40 ปราสาทหลังละ 115", repair: [40, 115] },
+    { text: "ปรับปรุงทางเท้า บ้านหลังละ 40 โรงแรมหลังละ 115", repair: [40, 115] },
     { text: "กลับไปบ้านซานต้า", move: 0 },
     { text: "หิมะถล่ม ติดพายุ", jail: true },
     { text: "ได้ผ้าห่มวิเศษ เก็บไว้ออกจากพายุ", jailCard: true },
@@ -99,9 +99,11 @@
   const level = (s, pos) => s.houses[pos] || 0;
   const hasGroup = (s, id, g) => groupTiles(g).every((pos) => s.owner[pos] === id);
   const redeemCost = (pos) => Math.ceil((BOARD[pos].price / 2) * 1.1);
-  const groupHasBuildings = (s, g) => groupTiles(g).some((pos) => level(s, pos) > 0);
+  const tollRate = (s) => Math.min(8, 2 ** Math.floor((s.round - 1) / 2));
 
-  function rent(s, pos, diceSum) {
+  const rent = (s, pos, diceSum) => baseRent(s, pos, diceSum) * tollRate(s);
+
+  function baseRent(s, pos, diceSum) {
     const t = BOARD[pos], o = s.owner[pos];
     if (o === undefined || s.mortgaged[pos]) return 0;
     if (t.type === "street") {
@@ -138,21 +140,18 @@
   // ---------- เงื่อนไขของแต่ละ action ----------
   function canBuild(s, id, pos) {
     const t = BOARD[pos];
-    if (!["roll", "end"].includes(s.phase) || !t || t.type !== "street" || !hasGroup(s, id, t.group)) return false;
-    const tiles = groupTiles(t.group), lv = level(s, pos);
-    if (tiles.some((p) => s.mortgaged[p]) || lv >= 5 || lv !== Math.min(...tiles.map((p) => level(s, p)))) return false;
-    if (s.players[id].cash < GROUPS[t.group].cost) return false;
+    if (!["roll", "end"].includes(s.phase) || !t || t.type !== "street" || s.owner[pos] !== id || s.mortgaged[pos]) return false;
+    const lv = level(s, pos);
+    if (lv >= 5 || s.players[id].cash < GROUPS[t.group].cost) return false;
     return lv === 4 ? s.hotelBank > 0 : s.houseBank > 0;
   }
   function canSell(s, id, pos) {
     const t = BOARD[pos];
-    if (!["roll", "end", "debt"].includes(s.phase) || !t || t.type !== "street" || s.owner[pos] !== id) return false;
-    const lv = level(s, pos);
-    return lv > 0 && lv === Math.max(...groupTiles(t.group).map((p) => level(s, p)));
+    return ["roll", "end", "debt"].includes(s.phase) && !!t && t.type === "street" && s.owner[pos] === id && level(s, pos) > 0;
   }
   function canMortgage(s, id, pos) {
     if (!["roll", "end", "debt"].includes(s.phase) || !isDeed(pos) || s.owner[pos] !== id || s.mortgaged[pos]) return false;
-    return BOARD[pos].type !== "street" || !groupHasBuildings(s, BOARD[pos].group);
+    return level(s, pos) === 0;
   }
   function canRedeem(s, id, pos) {
     return ["roll", "end"].includes(s.phase) && isDeed(pos) && s.owner[pos] === id && !!s.mortgaged[pos] &&
@@ -314,13 +313,10 @@
   function sellBuilding(s, id, pos) {
     const g = BOARD[pos].group, half = GROUPS[g].cost / 2;
     const lv = level(s, pos);
-    if (lv === 5 && s.houseBank < 4) { // บ้านในธนาคารไม่พอคืนโรงแรมเป็นบ้าน → ขายทั้งกลุ่ม
-      groupTiles(g).forEach((p) => {
-        const n = level(s, p);
-        if (n === 5) s.hotelBank += 1; else s.houseBank += n;
-        s.players[id].cash += n * half;
-        delete s.houses[p];
-      });
+    if (lv === 5 && s.houseBank < 4) { // บ้านในธนาคารไม่พอคืนโรงแรมเป็นบ้าน → ขายทั้งโรงแรม
+      s.hotelBank += 1;
+      s.players[id].cash += lv * half;
+      delete s.houses[pos];
     } else {
       s.houses[pos] = lv - 1;
       if (lv === 5) { s.hotelBank += 1; s.houseBank -= 4; } else s.houseBank += 1;
@@ -411,7 +407,7 @@
         p.cash -= GROUPS[BOARD[pos].group].cost;
         s.houses[pos] = lv + 1;
         if (lv === 4) { s.hotelBank -= 1; s.houseBank += 4; } else s.houseBank -= 1;
-        say(s, p.name + " สร้าง" + (lv === 4 ? "ปราสาทน้ำแข็ง" : "บ้านขนมปังขิง") + "ที่ " + BOARD[pos].name); break;
+        say(s, p.name + " สร้าง" + (lv === 4 ? "โรงแรม" : "บ้านขนมปังขิง") + "ที่ " + BOARD[pos].name); break;
       }
       case "sell": sellBuilding(s, id, pos); settle(s, rng); break;
       case "mortgage":
@@ -449,7 +445,7 @@
 
   const Game = {
     BOARD, GROUPS, JAIL_FINE, createGame, apply, can, actor, botAction,
-    rent, owned, level, netWorth, raisable, redeemCost, isDeed,
+    rent, tollRate, owned, level, netWorth, raisable, redeemCost, isDeed,
   };
   if (typeof module !== "undefined") module.exports = Game;
   else root.Game = Game;

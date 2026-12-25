@@ -128,7 +128,6 @@ function sculpt(parts) {
   }));
 }
 const painted = mat(0xffffff, { vertexColors: true, roughness: 0.6, metalness: 0.05 });
-const icy = mat(0xffffff, { vertexColors: true, roughness: 0.15, metalness: 0.2, emissive: 0x2a78b8, emissiveIntensity: 0.35 });
 const glow = mat(0xffd98a, { emissive: 0xffb63d, emissiveIntensity: 1.5 });
 const cache = new Map();
 const once = (key, make) => { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); };
@@ -239,23 +238,24 @@ function house() {
   g.add(mesh(body, painted), mesh(windows, glow));
   return g;
 }
-function iceCastle() {
-  const ice = 0xaee3ff, deep = 0x5fb4ec;
-  const tower = (x, z, r, h, roof) => [
-    [cyl(r, r * 1.12, h), ice, [x, h / 2, z]], [cyl(r * 1.25, r * 1.1, 0.035), SNOW, [x, h, z]],
-    [cone(r * 1.25, roof), deep, [x, h + roof / 2 + 0.015, z]], [cone(r * 0.6, roof * 0.5), SNOW, [x, h + roof * 0.79, z]]];
-  const body = once("castle", () => sculpt([
-    [box(0.72, 0.05, 0.36, 0.02), SNOW, [0, 0.02, 0]], [box(0.5, 0.24, 0.18), ice, [0, 0.14, 0]],
-    ...[-0.18, -0.09, 0, 0.09, 0.18].map((x) => [box(0.05, 0.05, 0.19, 0.008), SNOW, [x, 0.28, 0]]),
-    ...tower(-0.27, 0.06, 0.06, 0.34, 0.17), ...tower(0.27, 0.06, 0.06, 0.34, 0.17), ...tower(0, -0.02, 0.095, 0.5, 0.26),
+function hotel() {
+  const body = once("hotel", () => sculpt([
+    [box(0.74, 0.03, 0.3, 0.01), SNOW, [0, 0.015, 0]],
+    [box(0.66, 0.27, 0.2, 0.012), RED, [0, 0.165, 0]],
+    [box(0.7, 0.035, 0.24, 0.012), SNOW, [0, 0.315, 0]],
+    [box(0.3, 0.08, 0.18, 0.01), RED, [0, 0.365, 0]], [box(0.34, 0.03, 0.22, 0.012), SNOW, [0, 0.415, 0]],
+    [box(0.16, 0.02, 0.07, 0.006), GREEN, [0, 0.115, 0.125]],
+    [ball(0.035), GOLD, [0, 0.465, 0]],
+    ...SIDES.map((s) => [cyl(0.008, 0.008, 0.1), GOLD, [0.07 * s, 0.06, 0.15]]),
   ]));
-  const lit = once("castleGlow", () => sculpt([
-    [box(0.08, 0.13, 0.02, 0.008), 0xffffff, [0, 0.09, 0.1]], [box(0.035, 0.06, 0.02, 0.005), 0xffffff, [0, 0.4, 0.075]],
-    ...SIDES.flatMap((s) => [[box(0.045, 0.07, 0.19, 0.005), 0xffffff, [0.14 * s, 0.16, 0]],
-      [box(0.03, 0.05, 0.02, 0.004), 0xffffff, [0.27 * s, 0.24, 0.117]]]),
+  const lit = once("hotelGlow", () => sculpt([
+    [box(0.09, 0.09, 0.02, 0.006), 0xffffff, [0, 0.055, 0.095]],
+    [box(0.18, 0.04, 0.02, 0.006), 0xffffff, [0, 0.365, 0.09]],
+    ...[-0.24, -0.12, 0.12, 0.24].flatMap((x) => [0.09, 0.21].map((y) => [box(0.055, 0.065, 0.02, 0.004), 0xffffff, [x, y, 0.095]])),
+    ...[-0.06, 0.06].map((x) => [box(0.055, 0.065, 0.02, 0.004), 0xffffff, [x, 0.21, 0.095]]),
   ]));
   const g = new THREE.Group();
-  g.add(mesh(body, icy), mesh(lit, glow));
+  g.add(mesh(body, painted), mesh(lit, glow));
   return g;
 }
 
@@ -464,6 +464,7 @@ function create(container, onPick) {
     owner.visible = false;
     const buildings = new THREE.Group();
     buildings.position.set(0, TOP / 2, -0.59);
+    buildings.scale.set(1.2, 1.7, 1.45);
     tile.add(owner, buildings);
     scene.add(tile);
     return { tile, top, owner, buildings, level: 0 };
@@ -564,8 +565,8 @@ function create(container, onPick) {
   async function showRoll(values) {
     const back = [camera.position.clone(), controls.target.clone()];
     const look = new THREE.Vector3(0, 0.6, 1.5), k = Math.max(1, 1.1 / camera.aspect);
-    moveCamera(new THREE.Vector3(0, 5.4 * k, 4.6 * k).add(look), look, 450);
-    dice.forEach((d) => d.scale.setScalar(1.5));
+    moveCamera(new THREE.Vector3(0, 7.6 * k, 6.5 * k).add(look), look, 450);
+    dice.forEach((d) => d.scale.setScalar(1.15));
     await rollDice(values);
     window.dispatchEvent(new CustomEvent("dice-result", { detail: values }));
     await tween(1100, () => {});
@@ -594,7 +595,7 @@ function create(container, onPick) {
     const grew = level > tile.level;
     tile.level = level;
     tile.buildings.clear();
-    const items = level === 5 ? [iceCastle()] : Array.from({ length: level }, (_, i) => {
+    const items = level === 5 ? [hotel()] : Array.from({ length: level }, (_, i) => {
       const h = house(); h.position.x = (i - (level - 1) / 2) * 0.22; return h;
     });
     items.forEach((m) => tile.buildings.add(m));
