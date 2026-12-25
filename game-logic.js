@@ -1,0 +1,456 @@
+/* กติกาล้วน: ไม่แตะ DOM หรือเครือข่าย · state เป็น JSON ล้วน · เปลี่ยนได้ผ่าน apply() เท่านั้น */
+(function (root) {
+  "use strict";
+
+  const GO_SALARY = 200, START_CASH = 1500, JAIL_FINE = 50, JAIL_POS = 10;
+
+  // ---------- กระดาน 40 ช่อง ----------
+  const GROUPS = [
+    { color: "#8d5a3b", cost: 50 }, { color: "#6ec6ea", cost: 50 },
+    { color: "#d5559b", cost: 100 }, { color: "#ef8c2f", cost: 100 },
+    { color: "#d93a3a", cost: 150 }, { color: "#efd23c", cost: 150 },
+    { color: "#2f9e5b", cost: 200 }, { color: "#2c4ea8", cost: 200 },
+  ];
+  const round5 = (n) => Math.max(2, Math.round(n / 5) * 5);
+  const street = (name, group, price) => ({
+    type: "street", name, group, price,
+    rents: [0.07, 0.4, 1.1, 2.8, 3.8, 4.8].map((m) => round5(price * m)),
+  });
+  const station = (name) => ({ type: "station", name, price: 200 });
+  const utility = (name) => ({ type: "utility", name, price: 150 });
+  const tile = (type, name, extra) => Object.assign({ type, name }, extra);
+  const chance = () => tile("chance", "โชคชะตา");
+  const fund = () => tile("fund", "กองทุนชุมชน");
+
+  const BOARD = [
+    tile("go", "จุดเริ่มต้น"), street("ซอยดินแดง", 0, 60), fund(), street("ตลาดเก่า", 0, 70),
+    tile("tax", "ภาษีรายได้", { amount: 200 }), station("สถานีเหนือ"),
+    street("ท่าน้ำใส", 1, 100), chance(), street("สะพานหมอก", 1, 100), street("หาดเปลือกหอย", 1, 120),
+    tile("jail", "คุก / แวะเยี่ยม"), street("ถนนบัวบาน", 2, 140), utility("การไฟฟ้าเมือง"),
+    street("สวนชงโค", 2, 140), street("ลานลีลาวดี", 2, 160), station("สถานีตะวันออก"),
+    street("ย่านโคมส้ม", 3, 180), fund(), street("ตรอกเครื่องเทศ", 3, 180), street("เวิ้งช่างทอง", 3, 200),
+    tile("park", "จอดพักฟรี"), street("ถนนพลุไฟ", 4, 220), chance(), street("จัตุรัสทับทิม", 4, 220),
+    street("หอนาฬิกาแดง", 4, 240), station("สถานีใต้"),
+    street("ทุ่งรวงทอง", 5, 260), street("เนินดอกคูน", 5, 260), utility("การประปาเมือง"),
+    street("วังน้ำผึ้ง", 5, 280), tile("gotojail", "ไปเข้าคุก"),
+    street("ป่าสนเขียว", 6, 300), street("อุทยานมรกต", 6, 300), fund(), street("หุบเขาใบเตย", 6, 320),
+    station("สถานีตะวันตก"), chance(), street("อ่าวไพลิน", 7, 350),
+    tile("tax", "ภาษีฟุ่มเฟือย", { amount: 100 }), street("ยอดฟ้ามหานคร", 7, 400),
+  ];
+  const isDeed = (pos) => Number.isInteger(pos) && BOARD[pos] !== undefined && BOARD[pos].price !== undefined;
+  const groupTiles = (g) => BOARD.map((t, i) => (t.group === g ? i : -1)).filter((i) => i >= 0);
+
+  // ---------- การ์ดสุ่ม ----------
+  const CHANCE = [
+    { text: "ขึ้นรถด่วนไปจุดเริ่มต้น", move: 0 },
+    { text: "นัดเพื่อนที่จัตุรัสทับทิม", move: 23 },
+    { text: "ชมวิวที่ยอดฟ้ามหานคร", move: 39 },
+    { text: "ธุระด่วนที่ถนนบัวบาน", move: 11 },
+    { text: "ตกรถ เดินไปสถานีถัดไป จ่ายค่าเช่าสองเท่า", nearestStation: true },
+    { text: "ลืมของ ถอยหลัง 3 ช่อง", back: 3 },
+    { text: "ขายของออนไลน์ได้กำไร รับ 150", gain: 150 },
+    { text: "โดนใบสั่งจอดรถ จ่าย 50", pay: 50 },
+    { text: "เลี้ยงข้าวทุกคน จ่ายคนละ 25", payEach: 25 },
+    { text: "ซ่อมบำรุงอาคาร บ้านหลังละ 25 โรงแรมหลังละ 100", repair: [25, 100] },
+    { text: "ฝ่าไฟแดงรัวๆ ไปเข้าคุก", jail: true },
+    { text: "ได้บัตรอภัยโทษ เก็บไว้ออกจากคุก", jailCard: true },
+  ];
+  const FUND = [
+    { text: "ชนะประกวดสวนหน้าบ้าน รับ 100", gain: 100 },
+    { text: "ธนาคารคำนวณผิดเข้าข้างคุณ รับ 200", gain: 200 },
+    { text: "ค่ารักษาพยาบาล จ่าย 100", pay: 100 },
+    { text: "บริจาคโรงเรียน จ่าย 50", pay: 50 },
+    { text: "วันเกิดคุณ ทุกคนให้ของขวัญคนละ 10", collectEach: 10 },
+    { text: "ได้เงินคืนภาษี รับ 20", gain: 20 },
+    { text: "ขายของเก่า รับ 45", gain: 45 },
+    { text: "ปรับปรุงทางเท้า บ้านหลังละ 40 โรงแรมหลังละ 115", repair: [40, 115] },
+    { text: "กลับไปจุดเริ่มต้น", move: 0 },
+    { text: "เอกสารภาษีมีปัญหา ไปเข้าคุก", jail: true },
+    { text: "ได้บัตรอภัยโทษ เก็บไว้ออกจากคุก", jailCard: true },
+  ];
+
+  function shuffle(n, rng) {
+    const a = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function createGame(names, opts = {}, rng = Math.random) {
+    if (names.length < 2 || names.length > 6) throw new Error("ต้องมีผู้เล่น 2-6 คน");
+    return {
+      players: names.map((name, id) => ({
+        id, name, cash: START_CASH, pos: 0, inJail: false, jailTries: 0, jailCards: 0, bankrupt: false,
+      })),
+      owner: {}, houses: {}, mortgaged: {}, houseBank: 32, hotelBank: 12,
+      turn: 0, round: 1, maxRounds: opts.maxRounds || 0,
+      phase: "roll", dice: [1, 1], rollSeq: 0, doubles: 0, again: false,
+      debts: [], pendingMove: 0, auction: null, winner: null, version: 0,
+      decks: { chance: shuffle(CHANCE.length, rng), fund: shuffle(FUND.length, rng) },
+      log: ["เริ่มเกม ตาของ " + names[0]],
+    };
+  }
+
+  // ---------- ตัวช่วยอ่าน state ----------
+  const alive = (s) => s.players.filter((p) => !p.bankrupt);
+  const owned = (s, id) => Object.keys(s.owner).map(Number).filter((pos) => s.owner[pos] === id);
+  const level = (s, pos) => s.houses[pos] || 0;
+  const hasGroup = (s, id, g) => groupTiles(g).every((pos) => s.owner[pos] === id);
+  const redeemCost = (pos) => Math.ceil((BOARD[pos].price / 2) * 1.1);
+  const groupHasBuildings = (s, g) => groupTiles(g).some((pos) => level(s, pos) > 0);
+
+  function rent(s, pos, diceSum) {
+    const t = BOARD[pos], o = s.owner[pos];
+    if (o === undefined || s.mortgaged[pos]) return 0;
+    if (t.type === "street") {
+      const lv = level(s, pos);
+      return lv ? t.rents[lv] : t.rents[0] * (hasGroup(s, o, t.group) ? 2 : 1);
+    }
+    const count = owned(s, o).filter((p) => BOARD[p].type === t.type).length;
+    return t.type === "station" ? 25 * 2 ** (count - 1) : diceSum * (count === 2 ? 10 : 4);
+  }
+
+  /** เงินสดสูงสุดที่หาได้ = เงินสด + ขายสิ่งปลูกสร้างครึ่งราคา + จำนอง */
+  function raisable(s, id) {
+    return owned(s, id).reduce((sum, pos) => {
+      const t = BOARD[pos];
+      const build = t.type === "street" ? (level(s, pos) * GROUPS[t.group].cost) / 2 : 0;
+      return sum + build + (s.mortgaged[pos] ? 0 : t.price / 2);
+    }, s.players[id].cash);
+  }
+  const netWorth = (s, id) =>
+    owned(s, id).reduce((sum, pos) => {
+      const t = BOARD[pos];
+      const build = t.type === "street" ? level(s, pos) * GROUPS[t.group].cost : 0;
+      return sum + build + (s.mortgaged[pos] ? t.price / 2 : t.price);
+    }, s.players[id].cash);
+
+  /** คนที่ต้องกดตอนนี้ (อาจไม่ใช่เจ้าของเทิร์น ตอนประมูลหรือติดหนี้) */
+  function actor(s) {
+    if (s.phase === "over") return null;
+    if (s.phase === "auction") return s.auction.bidders[s.auction.index];
+    if (s.phase === "debt") return s.debts[0].from;
+    return s.turn;
+  }
+
+  // ---------- เงื่อนไขของแต่ละ action ----------
+  function canBuild(s, id, pos) {
+    const t = BOARD[pos];
+    if (!["roll", "end"].includes(s.phase) || !t || t.type !== "street" || !hasGroup(s, id, t.group)) return false;
+    const tiles = groupTiles(t.group), lv = level(s, pos);
+    if (tiles.some((p) => s.mortgaged[p]) || lv >= 5 || lv !== Math.min(...tiles.map((p) => level(s, p)))) return false;
+    if (s.players[id].cash < GROUPS[t.group].cost) return false;
+    return lv === 4 ? s.hotelBank > 0 : s.houseBank > 0;
+  }
+  function canSell(s, id, pos) {
+    const t = BOARD[pos];
+    if (!["roll", "end", "debt"].includes(s.phase) || !t || t.type !== "street" || s.owner[pos] !== id) return false;
+    const lv = level(s, pos);
+    return lv > 0 && lv === Math.max(...groupTiles(t.group).map((p) => level(s, p)));
+  }
+  function canMortgage(s, id, pos) {
+    if (!["roll", "end", "debt"].includes(s.phase) || !isDeed(pos) || s.owner[pos] !== id || s.mortgaged[pos]) return false;
+    return BOARD[pos].type !== "street" || !groupHasBuildings(s, BOARD[pos].group);
+  }
+  function canRedeem(s, id, pos) {
+    return ["roll", "end"].includes(s.phase) && isDeed(pos) && s.owner[pos] === id && !!s.mortgaged[pos] &&
+      s.players[id].cash >= redeemCost(pos);
+  }
+
+  /** ตรวจว่าคนนี้กด action นี้ได้ไหม · ใช้ทั้งบน host (บังคับ) และ UI (เปิด/ปิดปุ่ม) */
+  function can(s, id, a) {
+    if (!a || actor(s) !== id) return false;
+    const p = s.players[id];
+    switch (a.type) {
+      case "roll": return s.phase === "roll";
+      case "payJail": return s.phase === "roll" && p.inJail && p.cash >= JAIL_FINE;
+      case "useCard": return s.phase === "roll" && p.inJail && p.jailCards > 0;
+      case "buy": return s.phase === "buy" && p.cash >= BOARD[p.pos].price;
+      case "decline": return s.phase === "buy";
+      case "bid": return s.phase === "auction" && Number.isInteger(a.amount) && a.amount > s.auction.bid && a.amount <= p.cash;
+      case "pass": return s.phase === "auction";
+      case "build": return canBuild(s, id, a.pos);
+      case "sell": return canSell(s, id, a.pos);
+      case "mortgage": return canMortgage(s, id, a.pos);
+      case "redeem": return canRedeem(s, id, a.pos);
+      case "endTurn": return s.phase === "end";
+      case "bankrupt": return s.phase === "debt" && raisable(s, id) < s.debts[0].amount;
+      default: return false;
+    }
+  }
+
+  // ---------- ตัวเปลี่ยน state (ทำบนสำเนาเท่านั้น) ----------
+  const say = (s, msg) => { s.log = [...s.log, msg].slice(-80); };
+  const afterMove = (s) => {
+    const p = s.players[s.turn];
+    s.phase = s.again && !p.inJail && !p.bankrupt ? "roll" : "end";
+  };
+
+  function goToJail(s, p) {
+    p.pos = JAIL_POS; p.inJail = true; p.jailTries = 0; s.again = false;
+    say(s, p.name + " ถูกส่งเข้าคุก");
+  }
+
+  /** ตั้งรายการจ่าย (to = null คือธนาคาร) · จ่ายจริงใน settle() เงินจึงไม่มีวันติดลบ */
+  const charge = (s, from, to, amount, reason) => {
+    if (amount > 0) s.debts.push({ from, to, amount, reason });
+  };
+
+  function settle(s, rng) {
+    while (s.debts.length) {
+      const d = s.debts[0], p = s.players[d.from];
+      if (p.cash < d.amount) {
+        if (s.phase !== "debt") say(s, p.name + " เงินไม่พอจ่าย " + d.amount + " (" + d.reason + ")");
+        s.phase = "debt";
+        return;
+      }
+      p.cash -= d.amount;
+      if (d.to !== null) s.players[d.to].cash += d.amount;
+      say(s, p.name + " จ่าย " + d.amount + (d.to === null ? "" : " ให้ " + s.players[d.to].name) + " (" + d.reason + ")");
+      s.debts.shift();
+    }
+    if (s.pendingMove) { // พ้นคุกแบบจ่ายค่าปรับรอบที่ 3 แล้วค่อยเดิน
+      const steps = s.pendingMove;
+      s.pendingMove = 0;
+      moveBy(s, s.players[s.turn], steps, rng);
+    } else if (s.phase === "debt") afterMove(s);
+  }
+
+  function moveTo(s, p, pos, passGo) {
+    if (passGo && pos < p.pos) {
+      p.cash += GO_SALARY;
+      say(s, p.name + " ผ่านจุดเริ่มต้น รับ " + GO_SALARY);
+    }
+    p.pos = pos;
+  }
+  function moveBy(s, p, steps, rng) {
+    moveTo(s, p, (p.pos + steps) % 40, true);
+    land(s, p, rng, 1);
+  }
+
+  function land(s, p, rng, rentFactor) {
+    const t = BOARD[p.pos];
+    say(s, p.name + " ตกช่อง " + t.name);
+    afterMove(s);
+    if (isDeed(p.pos)) {
+      const o = s.owner[p.pos];
+      if (o === undefined) s.phase = "buy";
+      else if (o !== p.id) charge(s, p.id, o, rent(s, p.pos, s.dice[0] + s.dice[1]) * rentFactor, "ค่าเช่า " + t.name);
+    } else if (t.type === "tax") charge(s, p.id, null, t.amount, t.name);
+    else if (t.type === "gotojail") { goToJail(s, p); afterMove(s); }
+    else if (t.type === "chance" || t.type === "fund") drawCard(s, p, t.type, rng);
+    settle(s, rng);
+  }
+
+  function drawCard(s, p, kind, rng) {
+    const deck = s.decks[kind], i = deck.shift();
+    deck.push(i);
+    const c = (kind === "chance" ? CHANCE : FUND)[i];
+    const others = alive(s).filter((o) => o.id !== p.id);
+    say(s, "การ์ด: " + c.text);
+    if (c.gain) p.cash += c.gain;
+    if (c.pay) charge(s, p.id, null, c.pay, "การ์ด");
+    if (c.payEach) others.forEach((o) => charge(s, p.id, o.id, c.payEach, "การ์ด"));
+    if (c.collectEach) others.forEach((o) => charge(s, o.id, p.id, c.collectEach, "การ์ด"));
+    if (c.repair) {
+      const cost = owned(s, p.id).reduce((n, pos) =>
+        n + (level(s, pos) === 5 ? c.repair[1] : level(s, pos) * c.repair[0]), 0);
+      charge(s, p.id, null, cost, "ค่าซ่อม");
+    }
+    if (c.jailCard) p.jailCards += 1;
+    if (c.jail) { goToJail(s, p); afterMove(s); }
+    if (c.move !== undefined) { moveTo(s, p, c.move, true); land(s, p, rng, 1); }
+    if (c.back) { p.pos = (p.pos - c.back + 40) % 40; land(s, p, rng, 1); }
+    if (c.nearestStation) {
+      const next = [5, 15, 25, 35].find((x) => x > p.pos) ?? 5;
+      moveTo(s, p, next, true);
+      land(s, p, rng, 2);
+    }
+  }
+
+  function roll(s, rng) {
+    const p = s.players[s.turn];
+    const d = [1 + Math.floor(rng() * 6), 1 + Math.floor(rng() * 6)];
+    const double = d[0] === d[1], sum = d[0] + d[1];
+    s.dice = d; s.rollSeq += 1;
+    say(s, p.name + " ทอยได้ " + d[0] + " + " + d[1]);
+    if (p.inJail) {
+      s.again = false;
+      if (double) { p.inJail = false; say(s, p.name + " ทอยเบิ้ล ออกจากคุก"); return moveBy(s, p, sum, rng); }
+      p.jailTries += 1;
+      if (p.jailTries < 3) { s.phase = "end"; return; }
+      p.inJail = false; s.pendingMove = sum;
+      charge(s, p.id, null, JAIL_FINE, "ค่าปรับออกจากคุก");
+      return settle(s, rng);
+    }
+    s.doubles = double ? s.doubles + 1 : 0;
+    s.again = double;
+    if (s.doubles === 3) { say(s, "ทอยเบิ้ล 3 ครั้งติด"); goToJail(s, p); s.phase = "end"; return; }
+    moveBy(s, p, sum, rng);
+  }
+
+  function startAuction(s) {
+    const n = s.players.length;
+    const bidders = Array.from({ length: n }, (_, i) => (s.turn + i) % n).filter((id) => !s.players[id].bankrupt);
+    s.auction = { pos: s.players[s.turn].pos, bid: 0, leader: null, bidders, index: 0 };
+    s.phase = "auction";
+    say(s, "เปิดประมูล " + BOARD[s.auction.pos].name);
+  }
+  function finishAuctionIfDone(s) {
+    const a = s.auction;
+    const sold = a.leader !== null && a.bidders.length === 1;
+    if (!sold && a.bidders.length > 0) return;
+    if (sold) {
+      s.players[a.leader].cash -= a.bid;
+      s.owner[a.pos] = a.leader;
+      say(s, s.players[a.leader].name + " ประมูลได้ " + BOARD[a.pos].name + " ราคา " + a.bid);
+    } else say(s, "ไม่มีผู้ประมูล " + BOARD[a.pos].name);
+    s.auction = null;
+    afterMove(s);
+  }
+
+  function sellBuilding(s, id, pos) {
+    const g = BOARD[pos].group, half = GROUPS[g].cost / 2;
+    const lv = level(s, pos);
+    if (lv === 5 && s.houseBank < 4) { // บ้านในธนาคารไม่พอคืนโรงแรมเป็นบ้าน → ขายทั้งกลุ่ม
+      groupTiles(g).forEach((p) => {
+        const n = level(s, p);
+        if (n === 5) s.hotelBank += 1; else s.houseBank += n;
+        s.players[id].cash += n * half;
+        delete s.houses[p];
+      });
+    } else {
+      s.houses[pos] = lv - 1;
+      if (lv === 5) { s.hotelBank += 1; s.houseBank -= 4; } else s.houseBank += 1;
+      s.players[id].cash += half;
+    }
+    say(s, s.players[id].name + " ขายสิ่งปลูกสร้างที่ " + BOARD[pos].name);
+  }
+
+  function bankrupt(s, id, rng) {
+    const p = s.players[id], to = s.debts[0].to;
+    const heir = to === null ? null : s.players[to];
+    owned(s, id).forEach((pos) => {
+      const n = level(s, pos);
+      if (n) {
+        if (n === 5) s.hotelBank += 1; else s.houseBank += n;
+        p.cash += n * (GROUPS[BOARD[pos].group].cost / 2);
+        delete s.houses[pos];
+      }
+      if (heir) s.owner[pos] = heir.id;
+      else { delete s.owner[pos]; delete s.mortgaged[pos]; }
+    });
+    if (heir) { heir.cash += p.cash; heir.jailCards += p.jailCards; }
+    p.cash = 0; p.jailCards = 0; p.bankrupt = true; p.inJail = false;
+    s.debts = s.debts.filter((d) => d.from !== id && d.to !== id);
+    say(s, p.name + " ล้มละลาย" + (heir ? " ทรัพย์สินตกเป็นของ " + heir.name : " ทรัพย์สินคืนธนาคาร"));
+    if (checkWinner(s)) return;
+    if (id === s.turn) {
+      s.pendingMove = 0;
+      s.again = false;
+    }
+    settle(s, rng);
+    if (id === s.turn && s.phase !== "debt") nextTurn(s);
+  }
+
+  function declareWinner(s, id, why) {
+    s.winner = id; s.phase = "over"; s.debts = []; s.auction = null; s.pendingMove = 0;
+    say(s, "🏆 " + s.players[id].name + " ชนะ" + why);
+  }
+  function checkWinner(s) {
+    const left = alive(s);
+    if (left.length === 1) declareWinner(s, left[0].id, "");
+    return left.length === 1;
+  }
+
+  function nextTurn(s) {
+    let next = s.turn;
+    do {
+      next = (next + 1) % s.players.length;
+      if (next === 0) s.round += 1;
+    } while (s.players[next].bankrupt);
+    if (s.maxRounds && s.round > s.maxRounds) {
+      const best = alive(s).reduce((a, b) => (netWorth(s, b.id) > netWorth(s, a.id) ? b : a));
+      return declareWinner(s, best.id, " ด้วยทรัพย์สินรวมสูงสุดเมื่อครบ " + s.maxRounds + " รอบ");
+    }
+    s.turn = next; s.doubles = 0; s.again = false; s.phase = "roll";
+    say(s, "— ตาของ " + s.players[next].name);
+  }
+
+  /** จุดเดียวที่เปลี่ยนเกม: คืน state ใหม่ ถ้า action ไม่ถูกต้องคืน ok:false และ state เดิม */
+  function apply(state, id, action, rng = Math.random) {
+    if (!can(state, id, action)) return { ok: false, state };
+    const s = JSON.parse(JSON.stringify(state));
+    const p = s.players[id], pos = action.pos;
+    switch (action.type) {
+      case "roll": roll(s, rng); break;
+      case "payJail": p.cash -= JAIL_FINE; p.inJail = false; say(s, p.name + " จ่ายค่าปรับออกจากคุก"); break;
+      case "useCard": p.jailCards -= 1; p.inJail = false; say(s, p.name + " ใช้บัตรอภัยโทษ"); break;
+      case "buy":
+        p.cash -= BOARD[p.pos].price; s.owner[p.pos] = id;
+        say(s, p.name + " ซื้อ " + BOARD[p.pos].name); afterMove(s); break;
+      case "decline": startAuction(s); break;
+      case "bid": {
+        const a = s.auction;
+        a.bid = action.amount; a.leader = id;
+        say(s, p.name + " เสนอ " + action.amount);
+        a.index = (a.index + 1) % a.bidders.length;
+        finishAuctionIfDone(s); break;
+      }
+      case "pass": {
+        const a = s.auction;
+        a.bidders.splice(a.index, 1);
+        a.index = a.bidders.length ? a.index % a.bidders.length : 0;
+        say(s, p.name + " ขอผ่าน");
+        finishAuctionIfDone(s); break;
+      }
+      case "build": {
+        const lv = level(s, pos);
+        p.cash -= GROUPS[BOARD[pos].group].cost;
+        s.houses[pos] = lv + 1;
+        if (lv === 4) { s.hotelBank -= 1; s.houseBank += 4; } else s.houseBank -= 1;
+        say(s, p.name + " สร้าง" + (lv === 4 ? "โรงแรม" : "บ้าน") + "ที่ " + BOARD[pos].name); break;
+      }
+      case "sell": sellBuilding(s, id, pos); settle(s, rng); break;
+      case "mortgage":
+        s.mortgaged[pos] = true; p.cash += BOARD[pos].price / 2;
+        say(s, p.name + " จำนอง " + BOARD[pos].name); settle(s, rng); break;
+      case "redeem":
+        p.cash -= redeemCost(pos); delete s.mortgaged[pos];
+        say(s, p.name + " ไถ่ถอน " + BOARD[pos].name); break;
+      case "endTurn": nextTurn(s); break;
+      case "bankrupt": bankrupt(s, id, rng); break;
+    }
+    s.version += 1;
+    return { ok: true, state: s };
+  }
+
+  // ---------- บอท (เล่นแทนคนที่หลุด) ใช้ action ชุดเดียวกับคน ----------
+  function botAction(s) {
+    const id = actor(s);
+    if (id === null) return null;
+    const p = s.players[id], mine = owned(s, id);
+    const first = (type) => mine.map((pos) => ({ type, pos })).find((a) => can(s, id, a));
+    const pick = (...list) => list.find((a) => a && can(s, id, a));
+    if (s.phase === "debt") return pick({ type: "bankrupt" }) || first("mortgage") || first("sell");
+    if (s.phase === "auction") {
+      const price = BOARD[s.auction.pos].price;
+      const amount = s.auction.bid + 10;
+      return amount <= Math.min(price, p.cash - 100) ? { type: "bid", amount } : { type: "pass" };
+    }
+    if (s.phase === "buy") return p.cash - BOARD[p.pos].price >= 100 ? { type: "buy" } : { type: "decline" };
+    const improve = (p.cash > 600 && first("redeem")) || (p.cash > 400 && first("build"));
+    if (improve) return improve;
+    if (s.phase === "end") return { type: "endTurn" };
+    return pick({ type: "useCard" }, p.cash > 400 && { type: "payJail" }) || { type: "roll" };
+  }
+
+  const Game = {
+    BOARD, GROUPS, JAIL_FINE, createGame, apply, can, actor, botAction,
+    rent, owned, level, netWorth, raisable, redeemCost, isDeed,
+  };
+  if (typeof module !== "undefined") module.exports = Game;
+  else root.Game = Game;
+})(typeof window !== "undefined" ? window : globalThis);
