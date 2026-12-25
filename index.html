@@ -302,13 +302,19 @@
         <progress max="${debt.amount}" value="${me.cash}"></progress>
         <ul class="assets">${rows}</ul><p class="watch">เงินครบเมื่อไรจะจ่ายให้อัตโนมัติ</p>`;
     }
+    /** ช่วงที่เกมจบตาให้เอง เวลาที่เผื่อให้ฉากเดินไม่แสดงบนตัวนับ */
+    function secondsLeft() {
+      const ms = Math.max(0, deadline - Date.now());
+      return Math.ceil((Net.AUTO_PHASES.includes(view.game.phase) ? Math.min(Net.AUTO_MS, ms) : ms) / 1000);
+    }
     function tickClock() {
       const show = deadline !== null && view?.game && view.game.phase !== "over";
       $("clock").hidden = !show;
       if (!show) return;
-      const left = Math.ceil(Math.max(0, deadline - Date.now()) / 1000);
+      const left = secondsLeft();
       $("clock").textContent = "⏳ " + left;
       $("clock").classList.toggle("urgent", left <= 10);
+      if ($("autoLeft")) $("autoLeft").textContent = ` (${left})`;
     }
     setInterval(tickClock, 250);
     function labelAudio() {
@@ -362,6 +368,7 @@
       $("players").querySelector(".turn")?.scrollIntoView({ block: "nearest" });
     }
 
+    const AUTO_LEFT = '<span id="autoLeft"></span>';
     const button = (action, label, extra = "") =>
       `<button ${extra} data-action='${JSON.stringify(action)}' ${Game.can(view.game, view.you, action) ? "" : "disabled"}>${label}</button>`;
 
@@ -402,14 +409,15 @@
       } else if (g.phase === "takeover") {
         const t = Game.boardOf(g)[g.offer], price = Game.takeoverPrice(g, g.offer), lv = Game.level(g, g.offer);
         html += `<p>ซื้อต่อ <b>${t.name}</b>${lv ? " พร้อมบ้าน " + lv + " หลัง" : ""} จาก ${esc(g.players[g.owner[g.offer]].name)} ไหม</p>` +
-          button({ type: "takeover" }, `ซื้อต่อ ฿${price}`, 'class="primary"') + button({ type: "skip" }, "ไม่ซื้อ");
+          button({ type: "takeover" }, `ซื้อต่อ ฿${price}`, 'class="primary"') + button({ type: "skip" }, "ไม่ซื้อ" + AUTO_LEFT);
       } else if (g.phase === "debt") html += debtPanel(g);
-      else if (g.phase === "end") html += button({ type: "endTurn" }, "จบเทิร์น", 'class="primary"');
+      else if (g.phase === "end") html += button({ type: "endTurn" }, "จบเทิร์น" + AUTO_LEFT, 'class="primary"');
       // ปุ่มสร้างบ้านลัด: ช่องที่สร้างได้ตอนนี้
       const builds = Game.owned(g, view.you).filter((pos) => Game.can(g, view.you, { type: "build", pos }))
         .map((pos) => button({ type: "build", pos }, `${Game.level(g, pos) === Game.HOTEL - 1 ? "🏨 สร้างโรงแรม" : "🏠 สร้างบ้าน"} ${Game.boardOf(g)[pos].name} ฿${Game.GROUPS[Game.boardOf(g)[pos].group].cost}`)).join("");
       if (builds) html += `<div class="builds">${builds}</div>`;
       $("actions").innerHTML = html;
+      tickClock();
     }
 
     function renderDetail(g) {

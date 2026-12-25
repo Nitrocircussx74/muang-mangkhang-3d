@@ -3,7 +3,7 @@
   "use strict";
 
   const PREFIX = "muangmk3d-", MAX_SEATS = 6;
-  const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, ANIM_MS = 4000, FALL_MS = 7000, RETRY_MS = 3000, MAX_RETRY = 30;
+  const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, ANIM_MS = 4000, FALL_MS = 7000, AUTO_MS = 8000, AUTO_PHASES = ["takeover", "end"], STEP_MS = 230, RETRY_MS = 3000, MAX_RETRY = 30;
   const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
   const randomText = (n) =>
@@ -34,7 +34,7 @@
     let game = saved ? saved.game : null;
     let maxRounds = saved ? saved.maxRounds : 0;
     let turnLimit = saved?.turnLimit || 0;
-    let deadline = 0, clockKey = "", clockTimer = null;
+    let deadline = 0, clockKey = "", clockTimer = null, sceneMs = 0;
     const links = new Map(); // conn -> { token, seen }
     let peer = null, botTimer = null, retries = 0, closed = false;
 
@@ -63,9 +63,10 @@
     function armClock() {
       clearTimeout(clockTimer);
       const id = game ? Game.actor(game) : null;
-      if (!turnLimit || id === null || seats[id].bot) { deadline = 0; clockKey = ""; return; }
+      const auto = !!game && AUTO_PHASES.includes(game.phase);
+      if ((!turnLimit && !auto) || id === null || seats[id].bot) { deadline = 0; clockKey = ""; return; }
       const next = [id, game.phase, game.rollSeq, game.auction?.bid, game.auction?.bidders.length].join(":");
-      if (next !== clockKey) { clockKey = next; deadline = Date.now() + turnLimit * 1000 + ANIM_MS + fallTime(); }
+      if (next !== clockKey) { clockKey = next; deadline = Date.now() + (auto ? AUTO_MS + sceneMs : turnLimit * 1000 + ANIM_MS) + fallTime(); }
       clockTimer = setTimeout(() => act(id, Game.timeoutAction(game)), Math.max(BOT_MS, deadline - Date.now()));
     }
     const fallTime = () => (game.events || []).filter((e) => e.kind === "bankrupt").length * FALL_MS;
@@ -76,9 +77,16 @@
       if (id === null || !seats[id].bot) return;
       botTimer = setTimeout(() => act(id, Game.botAction(game)), BOT_MS + fallTime());
     }
+    function sceneTime(before, after) {
+      if (before.rollSeq === after.rollSeq) return 0;
+      const length = Game.boardOf(after).length, mover = before.turn;
+      const steps = (after.players[mover].pos - before.players[mover].pos + length) % length;
+      return ANIM_MS + steps * STEP_MS;
+    }
     function act(id, action) {
       const result = Game.apply(game, id, action);
       if (!result.ok) return false;
+      sceneMs = sceneTime(game, result.state);
       game = result.state;
       sync();
       return true;
@@ -277,5 +285,5 @@
     };
   }
 
-  window.Net = { createHost, joinRoom, cleanCode, cleanName, hasHostRecord, isHostTab };
+  window.Net = { AUTO_MS, AUTO_PHASES, createHost, joinRoom, cleanCode, cleanName, hasHostRecord, isHostTab };
 })();
