@@ -211,6 +211,22 @@ assert(s.phase === "takeover" && Game.can(s, 0, { type: "takeover" }));
 s = Game.apply(fresh(), 0, { type: "roll" }, dice(1, 2)).state; // ที่ว่างไม่ใช่การซื้อต่อ
 assert(s.phase === "buy" && !Game.can(s, 0, { type: "takeover" }));
 
+// ลงที่ว่างครั้งแรกซื้อพร้อมบ้านได้ นับเป็นการสร้างของตานั้น
+const homestead = { type: "buy", house: true };
+const vacant = (faces, set) => { const g = fresh(); set?.(g); return Game.apply(g, 0, { type: "roll" }, dice(...faces)).state; };
+s = Game.apply(vacant([1, 2]), 0, homestead).state;
+assert(s.owner[3] === 0 && s.houses[3] === 1 && s.houseBank === 31 && s.players[0].cash === 1500 - 70 - 50 && passed(s));
+assert(kinds(s).includes("build"));
+s = Game.apply(vacant([3, 3]), 0, homestead).state; // เบิ้ล: ทอยต่อได้แต่สร้างเพิ่มไม่ได้
+assert(s.turn === 0 && s.phase === "roll" && !Game.can(s, 0, { type: "build", pos: 6 }));
+assert(!Game.can(vacant([1, 2], (g) => { g.players[0].cash = 119; }), 0, homestead));
+assert(Game.can(vacant([1, 2], (g) => { g.players[0].cash = 119; }), 0, { type: "buy" }));
+assert(!Game.can(vacant([1, 2], (g) => { g.houseBank = 0; }), 0, homestead));
+assert(!Game.can(vacant([1, 2], (g) => { g.built = true; }), 0, homestead));
+assert(!Game.can(vacant([1, 4]), 0, homestead)); // สถานีสร้างบ้านไม่ได้
+assert.deepStrictEqual(Game.botAction(vacant([1, 2])), homestead);
+assert.deepStrictEqual(Game.botAction(vacant([1, 2], (g) => { g.players[0].cash = 400; })), { type: "buy" });
+
 // กระดานหมู่บ้าน 28 ช่อง
 const village = () => Game.createGame(["a", "b"], { size: "small" }, seeded(1));
 const board = Game.boardOf(village());

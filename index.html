@@ -545,7 +545,11 @@
         html += button({ type: "roll" }, "🎲 ทอยเต๋า", 'class="primary"');
         if (me.inJail) html += button({ type: "payJail" }, "จ่าย ฿" + Game.JAIL_FINE) + button({ type: "useCard" }, "ใช้ผ้าห่มวิเศษ");
       } else if (g.phase === "buy") {
-        html += button({ type: "buy" }, `ซื้อ ${Game.boardOf(g)[me.pos].name} ฿${Game.boardOf(g)[me.pos].price}`, 'class="primary"') +
+        const t = Game.boardOf(g)[me.pos];
+        const withHouse = Game.can(g, view.you, { type: "buy", house: true });
+        html += `<p>📍 <b>${t.name}</b> ยังไม่มีเจ้าของ</p>` +
+          (withHouse ? button({ type: "buy", house: true }, `🏠 ซื้อที่ดิน + บ้าน 1 หลัง ฿${Game.priceWithHouse(g, me.pos)}`, 'class="primary"') : "") +
+          button({ type: "buy" }, `${t.type === "street" ? "ซื้อที่ดินอย่างเดียว" : "ซื้อ"} ฿${t.price}`, withHouse ? "" : 'class="primary"') +
           button({ type: "decline" }, "ไม่ซื้อ (ประมูล)");
       } else if (g.phase === "auction") {
         html += [1, 10, 50, 100].map((n) => button({ type: "bid", amount: g.auction.bid + n }, `+${n} = ฿${g.auction.bid + n}`)).join("") +
