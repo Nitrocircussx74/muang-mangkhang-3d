@@ -380,7 +380,7 @@
         return `<article class="player glass ${now ? "turn" : ""} ${p.bankrupt ? "out" : ""}" style="--c:${COLORS[p.id]}">
           ${now ? `<em class="now">▶ ${p.id === view.you ? "ตาคุณ" : "กำลังเล่น"}</em>` : ""}
           <header><span class="dot" style="background:${COLORS[p.id]}">${TOKENS[p.character]}</span>
-            <b>${esc(p.name)}${p.id === view.you ? " (คุณ)" : ""}</b>
+            <b title="${esc(p.name)}">${esc(p.name)}</b>${p.id === view.you ? "<em>(คุณ)</em>" : ""}
             <strong>${p.bankrupt ? "ล้มละลาย" : "฿" + p.cash.toLocaleString("th-TH")}</strong></header>
           <small>${seatState(seat)}${p.inJail ? " · ❄ ติดพายุ" : ""}${p.jailCards ? " · ผ้าห่มวิเศษ " + p.jailCards : ""}</small>
           ${p.bankrupt ? "" : `<small class="salary">ครบรอบหน้ารับ ฿${Game.salaryFor(p.laps)}</small>`}
