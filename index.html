@@ -63,6 +63,7 @@
     <section id="controls" class="glass"><div id="dice"></div><div id="actions"></div></section>
     <ul id="log" class="glass"></ul>
     <section id="gift" class="glass" hidden></section>
+    <div id="turnGlow" hidden></div>
     <div id="yourTurn" class="glass" hidden>🔔 ถึงตาคุณแล้ว</div>
     <section id="reward" hidden></section>
     <section id="landed" class="glass" hidden></section>
@@ -175,20 +176,24 @@
     function alertTurn() {
       Sfx.play("turn");
       navigator.vibrate?.([200, 100, 200]);
-      $("yourTurn").hidden = false;
+      $("yourTurn").hidden = $("turnGlow").hidden = false;
+      $("yourTurn").classList.add("big");
       clearTimeout(bannerTimer);
-      bannerTimer = setTimeout(() => { $("yourTurn").hidden = true; }, 3000);
+      bannerTimer = setTimeout(() => $("yourTurn").classList.remove("big"), 2500);
       clearInterval(blink);
       let on = false;
       blink = setInterval(() => { on = !on; document.title = on ? "🔔 ถึงตาคุณแล้ว!" : TITLE; }, 900);
     }
-    function stopAlert() {
+    function stopBlink() {
       clearInterval(blink);
-      clearTimeout(bannerTimer);
       document.title = TITLE;
-      $("yourTurn").hidden = true;
     }
-    ["pointerdown", "keydown"].forEach((type) => document.addEventListener(type, stopAlert));
+    function stopAlert() {
+      stopBlink();
+      clearTimeout(bannerTimer);
+      $("yourTurn").hidden = $("turnGlow").hidden = true;
+    }
+    ["pointerdown", "keydown"].forEach((type) => document.addEventListener(type, stopBlink));
     function showReward(gift) {
       const won = Game.GIFTS[gift.index];
       if (gift.by !== view.you) return;
@@ -294,7 +299,9 @@
           const color = t.type === "street" ? Game.GROUPS[t.group].color : "#9aa4b2";
           return `<button class="deed ${g.mortgaged[pos] ? "off" : ""}" data-pos="${pos}" style="border-left-color:${color}">${t.name}</button>`;
         }).join("");
-        return `<article class="player glass ${p.id === g.turn && g.phase !== "over" ? "turn" : ""} ${p.bankrupt ? "out" : ""}" style="--c:${COLORS[p.id]}">
+        const now = p.id === g.turn && g.phase !== "over";
+        return `<article class="player glass ${now ? "turn" : ""} ${p.bankrupt ? "out" : ""}" style="--c:${COLORS[p.id]}">
+          ${now ? `<em class="now">▶ ${p.id === view.you ? "ตาคุณ" : "กำลังเล่น"}</em>` : ""}
           <header><span class="dot" style="background:${COLORS[p.id]}">${TOKENS[p.character]}</span>
             <b>${esc(p.name)}${p.id === view.you ? " (คุณ)" : ""}</b>
             <strong>${p.bankrupt ? "ล้มละลาย" : "฿" + p.cash.toLocaleString("th-TH")}</strong></header>
@@ -304,6 +311,7 @@
           ${view.isHost && !seat.connected && !seat.bot && !p.bankrupt ? `<button data-takeover="${p.id}">ให้บอทเล่นแทน</button>` : ""}
         </article>`;
       }).join("");
+      $("players").querySelector(".turn")?.scrollIntoView({ block: "nearest" });
     }
 
     const button = (action, label, extra = "") =>
