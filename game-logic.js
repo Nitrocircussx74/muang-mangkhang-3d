@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
 
-  const GO_SALARY = 200, LAP_BONUS = 100, MAX_SALARY = 600, START_CASH = 1500, JAIL_FINE = 50, JAIL_POS = 10;
+  const GO_SALARY = 200, LAP_BONUS = 100, MAX_SALARY = 600, START_CASH = 1500, JAIL_FINE = 50;
 
   // ---------- กระดาน 40 ช่อง ----------
   const GROUPS = [
@@ -37,8 +37,21 @@
     station("สถานีขั้วโลกใต้"), chance(), street("วังน้ำแข็ง", 7, 350),
     tile("tax", "ค่าห่อของขวัญ", { amount: 100 }), street("ยอดเขาดาวเหนือ", 7, 400),
   ];
-  const isDeed = (pos) => Number.isInteger(pos) && BOARD[pos] !== undefined && BOARD[pos].price !== undefined;
-  const groupTiles = (g) => BOARD.map((t, i) => (t.group === g ? i : -1)).filter((i) => i >= 0);
+  // ---------- กระดานหมู่บ้าน 28 ช่อง ----------
+  const SMALL = [
+    tile("go", "บ้านซานต้า"), street("ซอยคุกกี้", 0, 60), chance(), street("ตลาดโกโก้", 0, 80),
+    station("สถานีขั้วโลกเหนือ"), street("ลานน้ำแข็ง", 1, 100), street("สะพานเกล็ดหิมะ", 1, 120),
+    tile("jail", "พายุหิมะ / แวะผิง"), street("ถนนลูกกวาด", 2, 140), utility("โรงไฟประดับ"), street("สวนอมยิ้ม", 2, 160),
+    chance(), street("ย่านเตาผิง", 3, 180), street("ตรอกขนมอบ", 3, 200),
+    tile("park", "พักจิบโกโก้"), street("ถนนหอระฆัง", 4, 220), fund(), street("ลานกระดิ่ง", 4, 240),
+    station("สถานีแสงเหนือ"), street("เนินเทียนไข", 5, 260), street("ทุ่งดาวทอง", 5, 280),
+    tile("gotojail", "ติดพายุหิมะ"), street("ป่าสนคริสต์มาส", 6, 300), chance(), street("อุทยานมิสเซิลโท", 6, 320),
+    tile("tax", "ค่าฟืนหน้าหนาว", { amount: 150 }), street("วังน้ำแข็ง", 7, 350), street("หอดาวเหนือ", 7, 400),
+  ];
+  const BOARDS = { large: BOARD, small: SMALL };
+  const boardOf = (s) => BOARDS[s.size] || BOARD;
+  const isDeed = (s, pos) => Number.isInteger(pos) && boardOf(s)[pos]?.price !== undefined;
+  const groupTiles = (s, g) => boardOf(s).map((t, i) => (t.group === g ? i : -1)).filter((i) => i >= 0);
 
   // ---------- กล่องของขวัญและการ์ดถุงเท้า ----------
   const GIFTS = [
@@ -99,7 +112,7 @@
       turn: 0, round: 1, maxRounds: opts.maxRounds || 0,
       phase: "roll", dice: [1, 1], rollSeq: 0, doubles: 0, again: false,
       debts: [], pendingMove: 0, auction: null, winner: null, version: 0, built: false, landed: false, events: [],
-      gift: null,
+      gift: null, size: opts.size === "small" ? "small" : "large",
       decks: { fund: shuffle(FUND.length, rng) },
       log: ["เริ่มเกม ตาของ " + names[0]],
     };
@@ -109,34 +122,34 @@
   const alive = (s) => s.players.filter((p) => !p.bankrupt);
   const owned = (s, id) => Object.keys(s.owner).map(Number).filter((pos) => s.owner[pos] === id);
   const level = (s, pos) => s.houses[pos] || 0;
-  const hasGroup = (s, id, g) => groupTiles(g).every((pos) => s.owner[pos] === id);
-  const redeemCost = (pos) => Math.ceil((BOARD[pos].price / 2) * 1.1);
+  const hasGroup = (s, id, g) => groupTiles(s, g).every((pos) => s.owner[pos] === id);
+  const redeemCost = (s, pos) => Math.ceil((boardOf(s)[pos].price / 2) * 1.1);
   const tollRate = (s) => Math.min(8, 2 ** Math.floor((s.round - 1) / 2));
 
   const rent = (s, pos, diceSum) => baseRent(s, pos, diceSum) * tollRate(s);
 
   function baseRent(s, pos, diceSum) {
-    const t = BOARD[pos], o = s.owner[pos];
+    const t = boardOf(s)[pos], o = s.owner[pos];
     if (o === undefined || s.mortgaged[pos]) return 0;
     if (t.type === "street") {
       const lv = level(s, pos);
       return lv ? t.rents[lv] : t.rents[0] * (hasGroup(s, o, t.group) ? 2 : 1);
     }
-    const count = owned(s, o).filter((p) => BOARD[p].type === t.type).length;
+    const count = owned(s, o).filter((p) => boardOf(s)[p].type === t.type).length;
     return t.type === "station" ? 25 * 2 ** (count - 1) : diceSum * (count === 2 ? 10 : 4);
   }
 
   /** เงินสดสูงสุดที่หาได้ = เงินสด + ขายสิ่งปลูกสร้างครึ่งราคา + จำนอง */
   function raisable(s, id) {
     return owned(s, id).reduce((sum, pos) => {
-      const t = BOARD[pos];
+      const t = boardOf(s)[pos];
       const build = t.type === "street" ? (level(s, pos) * GROUPS[t.group].cost) / 2 : 0;
       return sum + build + (s.mortgaged[pos] ? 0 : t.price / 2);
     }, s.players[id].cash);
   }
   const netWorth = (s, id) =>
     owned(s, id).reduce((sum, pos) => {
-      const t = BOARD[pos];
+      const t = boardOf(s)[pos];
       const build = t.type === "street" ? level(s, pos) * GROUPS[t.group].cost : 0;
       return sum + build + (s.mortgaged[pos] ? t.price / 2 : t.price);
     }, s.players[id].cash);
@@ -151,23 +164,23 @@
 
   // ---------- เงื่อนไขของแต่ละ action ----------
   function canBuild(s, id, pos) {
-    const t = BOARD[pos];
+    const t = boardOf(s)[pos];
     if (s.built || !s.landed || s.players[id].pos !== pos || !["roll", "end"].includes(s.phase) || !t || t.type !== "street" || s.owner[pos] !== id || s.mortgaged[pos]) return false;
     const lv = level(s, pos);
     if (lv >= 5 || s.players[id].cash < GROUPS[t.group].cost) return false;
     return lv === 4 ? s.hotelBank > 0 : s.houseBank > 0;
   }
   function canSell(s, id, pos) {
-    const t = BOARD[pos];
+    const t = boardOf(s)[pos];
     return ["roll", "end", "debt"].includes(s.phase) && !!t && t.type === "street" && s.owner[pos] === id && level(s, pos) > 0;
   }
   function canMortgage(s, id, pos) {
-    if (!["roll", "end", "debt"].includes(s.phase) || !isDeed(pos) || s.owner[pos] !== id || s.mortgaged[pos]) return false;
+    if (!["roll", "end", "debt"].includes(s.phase) || !isDeed(s, pos) || s.owner[pos] !== id || s.mortgaged[pos]) return false;
     return level(s, pos) === 0;
   }
   function canRedeem(s, id, pos) {
-    return ["roll", "end"].includes(s.phase) && isDeed(pos) && s.owner[pos] === id && !!s.mortgaged[pos] &&
-      s.players[id].cash >= redeemCost(pos);
+    return ["roll", "end"].includes(s.phase) && isDeed(s, pos) && s.owner[pos] === id && !!s.mortgaged[pos] &&
+      s.players[id].cash >= redeemCost(s, pos);
   }
 
   /** ตรวจว่าคนนี้กด action นี้ได้ไหม · ใช้ทั้งบน host (บังคับ) และ UI (เปิด/ปิดปุ่ม) */
@@ -179,7 +192,7 @@
       case "payJail": return s.phase === "roll" && p.inJail && p.cash >= JAIL_FINE;
       case "spin": return s.phase === "gift";
       case "useCard": return s.phase === "roll" && p.inJail && p.jailCards > 0;
-      case "buy": return s.phase === "buy" && p.cash >= BOARD[p.pos].price;
+      case "buy": return s.phase === "buy" && p.cash >= boardOf(s)[p.pos].price;
       case "decline": return s.phase === "buy";
       case "bid": return s.phase === "auction" && Number.isInteger(a.amount) && a.amount > s.auction.bid && a.amount <= p.cash;
       case "pass": return s.phase === "auction";
@@ -202,7 +215,7 @@
   };
 
   function goToJail(s, p) {
-    p.pos = JAIL_POS; p.inJail = true; p.jailTries = 0; s.again = false;
+    p.pos = boardOf(s).findIndex((t) => t.type === "jail"); p.inJail = true; p.jailTries = 0; s.again = false;
     say(s, p.name + " ติดพายุหิมะ");
     announce(s, "jail", p.name + " ติดพายุหิมะ");
   }
@@ -248,16 +261,16 @@
     p.pos = pos;
   }
   function moveBy(s, p, steps, rng) {
-    moveTo(s, p, (p.pos + steps) % 40, true);
+    moveTo(s, p, (p.pos + steps) % boardOf(s).length, true);
     land(s, p, rng);
   }
 
   function land(s, p, rng) {
-    const t = BOARD[p.pos];
+    const t = boardOf(s)[p.pos];
     say(s, p.name + " ตกช่อง " + t.name);
     s.landed = true;
     afterMove(s);
-    if (isDeed(p.pos)) {
+    if (isDeed(s, p.pos)) {
       const o = s.owner[p.pos];
       if (o === undefined) s.phase = "buy";
       else if (o !== p.id) charge(s, p.id, o, rent(s, p.pos, s.dice[0] + s.dice[1]), "ค่าเช่า " + t.name + (tollRate(s) > 1 ? " x" + tollRate(s) : ""));
@@ -326,7 +339,7 @@
     const bidders = Array.from({ length: n }, (_, i) => (s.turn + i) % n).filter((id) => !s.players[id].bankrupt);
     s.auction = { pos: s.players[s.turn].pos, bid: 0, leader: null, bidders, index: 0 };
     s.phase = "auction";
-    say(s, "เปิดประมูล " + BOARD[s.auction.pos].name);
+    say(s, "เปิดประมูล " + boardOf(s)[s.auction.pos].name);
   }
   function finishAuctionIfDone(s) {
     const a = s.auction;
@@ -335,15 +348,15 @@
     if (sold) {
       s.players[a.leader].cash -= a.bid;
       s.owner[a.pos] = a.leader;
-      announce(s, "buy", s.players[a.leader].name + " ประมูลได้ " + BOARD[a.pos].name + " ราคา " + a.bid);
-      say(s, s.players[a.leader].name + " ประมูลได้ " + BOARD[a.pos].name + " ราคา " + a.bid);
-    } else say(s, "ไม่มีผู้ประมูล " + BOARD[a.pos].name);
+      announce(s, "buy", s.players[a.leader].name + " ประมูลได้ " + boardOf(s)[a.pos].name + " ราคา " + a.bid);
+      say(s, s.players[a.leader].name + " ประมูลได้ " + boardOf(s)[a.pos].name + " ราคา " + a.bid);
+    } else say(s, "ไม่มีผู้ประมูล " + boardOf(s)[a.pos].name);
     s.auction = null;
     afterMove(s);
   }
 
   function sellBuilding(s, id, pos) {
-    const g = BOARD[pos].group, half = GROUPS[g].cost / 2;
+    const g = boardOf(s)[pos].group, half = GROUPS[g].cost / 2;
     const lv = level(s, pos);
     if (lv === 5 && s.houseBank < 4) { // บ้านในธนาคารไม่พอคืนโรงแรมเป็นบ้าน → ขายทั้งโรงแรม
       s.hotelBank += 1;
@@ -354,7 +367,7 @@
       if (lv === 5) { s.hotelBank += 1; s.houseBank -= 4; } else s.houseBank += 1;
       s.players[id].cash += half;
     }
-    say(s, s.players[id].name + " ขายสิ่งปลูกสร้างที่ " + BOARD[pos].name);
+    say(s, s.players[id].name + " ขายสิ่งปลูกสร้างที่ " + boardOf(s)[pos].name);
   }
 
   function bankrupt(s, id, rng) {
@@ -365,7 +378,7 @@
       const n = level(s, pos);
       if (n) {
         if (n === 5) s.hotelBank += 1; else s.houseBank += n;
-        p.cash += n * (GROUPS[BOARD[pos].group].cost / 2);
+        p.cash += n * (GROUPS[boardOf(s)[pos].group].cost / 2);
         delete s.houses[pos];
       }
       if (heir) s.owner[pos] = heir.id;
@@ -421,9 +434,9 @@
       case "payJail": p.cash -= JAIL_FINE; p.inJail = false; say(s, p.name + " จ่ายค่าปรับพ้นพายุหิมะ"); break;
       case "useCard": p.jailCards -= 1; p.inJail = false; say(s, p.name + " ใช้ผ้าห่มวิเศษ"); break;
       case "buy":
-        p.cash -= BOARD[p.pos].price; s.owner[p.pos] = id;
-        say(s, p.name + " ซื้อ " + BOARD[p.pos].name);
-        announce(s, "buy", p.name + " ซื้อ " + BOARD[p.pos].name); afterMove(s); break;
+        p.cash -= boardOf(s)[p.pos].price; s.owner[p.pos] = id;
+        say(s, p.name + " ซื้อ " + boardOf(s)[p.pos].name);
+        announce(s, "buy", p.name + " ซื้อ " + boardOf(s)[p.pos].name); afterMove(s); break;
       case "decline": startAuction(s); break;
       case "bid": {
         const a = s.auction;
@@ -441,20 +454,20 @@
       }
       case "build": {
         const lv = level(s, pos);
-        p.cash -= GROUPS[BOARD[pos].group].cost;
+        p.cash -= GROUPS[boardOf(s)[pos].group].cost;
         s.houses[pos] = lv + 1;
         s.built = true;
         if (lv === 4) { s.hotelBank -= 1; s.houseBank += 4; } else s.houseBank -= 1;
-        const made = p.name + " สร้าง" + (lv === 4 ? "โรงแรม" : "บ้านขนมปังขิง") + "ที่ " + BOARD[pos].name;
+        const made = p.name + " สร้าง" + (lv === 4 ? "โรงแรม" : "บ้านขนมปังขิง") + "ที่ " + boardOf(s)[pos].name;
         say(s, made); announce(s, "build", made); break;
       }
       case "sell": sellBuilding(s, id, pos); settle(s, rng); break;
       case "mortgage":
-        s.mortgaged[pos] = true; p.cash += BOARD[pos].price / 2;
-        say(s, p.name + " จำนอง " + BOARD[pos].name); settle(s, rng); break;
+        s.mortgaged[pos] = true; p.cash += boardOf(s)[pos].price / 2;
+        say(s, p.name + " จำนอง " + boardOf(s)[pos].name); settle(s, rng); break;
       case "redeem":
-        p.cash -= redeemCost(pos); delete s.mortgaged[pos];
-        say(s, p.name + " ไถ่ถอน " + BOARD[pos].name); break;
+        p.cash -= redeemCost(s, pos); delete s.mortgaged[pos];
+        say(s, p.name + " ไถ่ถอน " + boardOf(s)[pos].name); break;
       case "endTurn": nextTurn(s); break;
       case "bankrupt": bankrupt(s, id, rng); break;
     }
@@ -474,11 +487,11 @@
     if (s.phase === "debt") return pick({ type: "bankrupt" }) || first("mortgage") || first("sell");
     if (s.phase === "gift") return { type: "spin" };
     if (s.phase === "auction") {
-      const price = BOARD[s.auction.pos].price;
+      const price = boardOf(s)[s.auction.pos].price;
       const amount = s.auction.bid + 10;
       return amount <= Math.min(price, p.cash - 100) ? { type: "bid", amount } : { type: "pass" };
     }
-    if (s.phase === "buy") return p.cash - BOARD[p.pos].price >= 100 ? { type: "buy" } : { type: "decline" };
+    if (s.phase === "buy") return p.cash - boardOf(s)[p.pos].price >= 100 ? { type: "buy" } : { type: "decline" };
     const improve = (p.cash > 600 && first("redeem")) || (p.cash > 400 && first("build"));
     if (improve) return improve;
     if (s.phase === "end") return { type: "endTurn" };
@@ -493,7 +506,7 @@
   }
 
   const Game = {
-    BOARD, GROUPS, GIFTS, JAIL_FINE, salaryFor, assignCharacters, createGame, apply, can, actor, botAction, timeoutAction,
+    BOARD, boardOf, GROUPS, GIFTS, JAIL_FINE, salaryFor, assignCharacters, createGame, apply, can, actor, botAction, timeoutAction,
     rent, tollRate, owned, level, netWorth, raisable, redeemCost, isDeed,
   };
   if (typeof module !== "undefined") module.exports = Game;

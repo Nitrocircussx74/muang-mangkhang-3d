@@ -160,18 +160,34 @@ s = Game.apply(s, 0, Game.timeoutAction(s)).state;
 assert.deepStrictEqual(Game.timeoutAction(s), { type: "pass" });
 s = fresh(); s.phase = "end";
 assert.deepStrictEqual(Game.timeoutAction(s), { type: "endTurn" });
+// กระดานหมู่บ้าน 28 ช่อง
+const village = () => Game.createGame(["a", "b"], { size: "small" }, seeded(1));
+const board = Game.boardOf(village());
+assert(board.length === 28 && Game.boardOf(fresh()).length === 40);
+assert.deepStrictEqual([0, 7, 14, 21].map((i) => board[i].type), ["go", "jail", "park", "gotojail"]);
+Game.GROUPS.forEach((_, g) => assert.strictEqual(board.filter((t) => t.group === g).length, 2, "สี " + g));
+s = village(); s.players[0].pos = 26; s.owner[1] = 1;
+s = Game.apply(s, 0, { type: "roll" }, dice(1, 2)).state; // วนครบรอบ
+assert(s.players[0].pos === 1 && s.players[0].laps === 1);
+s = village(); s.players[0].pos = 18;
+s = Game.apply(s, 0, { type: "roll" }, dice(1, 2)).state; // ช่องติดพายุ
+assert(s.players[0].inJail && s.players[0].pos === 7);
+s = village(); s.owner[1] = 1; s.owner[3] = 1;
+assert.strictEqual(Game.rent(s, 1, 3), board[1].rents[0] * 2);
+assert(!Game.can(s, 0, { type: "mortgage", pos: 39 }));
+
 // บอทเล่นกันเอง + กดมั่ว: เกมต้องไม่ค้าง เงินไม่ติดลบ บ้านไม่หาย
 let finished = 0;
 for (let seed = 1; seed <= 600; seed++) {
   const rng = seeded(seed);
   const names = ["a", "b", "c", "d", "e", "f"].slice(0, 2 + (seed % 5));
-  let g = Game.createGame(names, { maxRounds: seed % 2 ? 60 : 0 }, rng);
+  let g = Game.createGame(names, { maxRounds: seed % 2 ? 60 : 0, size: seed % 4 < 2 ? "large" : "small" }, rng);
   for (let step = 0; step < 6000 && g.phase !== "over"; step++) {
     const id = Game.actor(g);
     let action = Game.botAction(g);
     if (rng() < 0.3) { // สุ่ม action จัดการทรัพย์สิน
       const types = ["build", "sell", "mortgage", "redeem"];
-      const random = { type: types[Math.floor(rng() * 4)], pos: Math.floor(rng() * 40) };
+      const random = { type: types[Math.floor(rng() * 4)], pos: Math.floor(rng() * Game.boardOf(g).length) };
       if (Game.can(g, id, random)) action = random;
     }
     const result = Game.apply(g, id, action, rng);

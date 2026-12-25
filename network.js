@@ -177,14 +177,14 @@
     return {
       action: (action) => game && act(0, action),
       pick: (character) => choose(0, character),
-      start(rounds, limit) {
+      start(rounds, limit, size) {
         if (game && game.phase !== "over") return;
         seats = seats.filter((s) => s.connected || s.bot);
         if (seats.length < 2) return onView(view(0));
         maxRounds = rounds;
         turnLimit = limit;
         clockKey = "";
-        game = Game.createGame(seats.map((s) => s.name), { maxRounds, characters: seats.map((s) => s.character) });
+        game = Game.createGame(seats.map((s) => s.name), { maxRounds, size, characters: seats.map((s) => s.character) });
         sync();
       },
       takeover(i) {

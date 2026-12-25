@@ -6,7 +6,8 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const Game = window.Game;
 const COLORS = [0xff5a3c, 0x2f9bff, 0x21c07a, 0xb15cff, 0xffd23f, 0xff5fc0];
-const CORNER = 1.6, HALF = CORNER + 4.5, TOP = 0.24;
+const CORNER = 1.6, TOP = 0.24, FULL_HALF = CORNER + 4.5;
+let PER = 10, HALF = FULL_HALF; // จำนวนช่องต่อด้านและครึ่งความกว้างของกระดานที่ใช้อยู่
 const ICONS = { go: "🎅", station: "🚂", utility: "💡", chance: "🎁", fund: "🧦", tax: "🪵", jail: "🌨", park: "☕", gotojail: "🌪" };
 const SNOW = 0xf6faff, GOLD = 0xf2c14e, RED = 0xc8283c, GREEN = 0x1f8a4c, COOKIE = 0xb5713a, WOOD = 0x6b4226, COAL = 0x1c1f2a;
 const BULBS = [0xff4a4a, 0x4dff8a, 0xffd35a, 0x6cc4ff];
@@ -18,8 +19,8 @@ const FONT = '"Noto Sans Thai", "Sukhumvit Set", system-ui, sans-serif';
 
 // ---------- ตำแหน่งช่อง ----------
 function place(i) {
-  const side = Math.floor(i / 10), k = i % 10, d = HALF - CORNER / 2;
-  const along = k === 0 ? d : 4.5 - (k - 0.5);
+  const side = Math.floor(i / PER), k = i % PER, d = HALF - CORNER / 2;
+  const along = k === 0 ? d : HALF - CORNER - (k - 0.5);
   const [x, z] = [[along, d], [-d, along], [-along, -d], [d, -along]][side];
   return { x, z, rot: [0, -Math.PI / 2, Math.PI, Math.PI / 2][side], corner: k === 0 };
 }
@@ -451,7 +452,8 @@ function create(container, onPick) {
 
   // ฐานกระดานและลานน้ำแข็งกลาง
   surroundings(scene);
-  scene.add(mesh(box(HALF * 2 + 0.5, 0.25, HALF * 2 + 0.5, 0.1), mat(0x9c1c2e, { roughness: 0.4 }), 0, -0.12));
+  const base = mesh(box(FULL_HALF * 2 + 0.5, 0.25, FULL_HALF * 2 + 0.5, 0.1), mat(0x9c1c2e, { roughness: 0.4 }), 0, -0.12);
+  scene.add(base);
   const centerTex = canvasTexture(1024, 1024, (ctx) => {
     const g = ctx.createRadialGradient(512, 480, 60, 512, 512, 720);
     g.addColorStop(0, "#3d74b4"); g.addColorStop(1, "#122a5a");
@@ -473,31 +475,45 @@ function create(container, onPick) {
 
   // ต้นคริสต์มาสอยู่ครึ่งหลังของลาน ครึ่งหน้าเว้นไว้ให้ลูกเต๋า
   const tree = christmasTree(), snow = snowfall();
-  const edge = HALF + 0.17, along = Array.from({ length: 24 }, (_, i) => -edge + (i * edge) / 12);
-  const rimLights = bulbs([[1, 0], [0, 1], [-1, 0], [0, -1]].flatMap(([c, d]) => along.map((a) => [a * c + edge * d, 0.05, a * d - edge * c])), 0.06);
-  scene.add(tree.group, snow.points, ...rimLights, mesh(sculpt([
+  scene.add(tree.group, snow.points, mesh(sculpt([
     ...gift(-1.45, -0.75, 0.5, RED, GOLD, 0.3), ...gift(1.4, -0.7, 0.46, GREEN, SNOW, -0.35), ...gift(-1.95, -1.35, 0.36, 0x3a7bd5, SNOW, -0.2),
     ...gift(1.95, -1.4, 0.42, GOLD, RED, 0.5), ...gift(-1.2, -2.05, 0.4, SNOW, RED, 0.6), ...gift(1.25, -2.1, 0.34, 0x8d4ad0, GOLD, 0.1),
   ]), painted));
 
-  // ช่อง 40 ช่อง
+  // ช่องและไฟขอบ สร้างใหม่เมื่อเปลี่ยนขนาดกระดาน
   const side = mat(0xe4eefb);
-  const tiles = Game.BOARD.map((t, i) => {
-    const p = place(i);
-    const top = mat(0xffffff, { map: tileTexture(t, p.corner), roughness: 0.65, metalness: 0 });
-    const tile = mesh(new THREE.BoxGeometry(p.corner ? CORNER - 0.04 : 0.96, TOP, CORNER - 0.04),
-      [side, side, top, side, side, side], p.x, TOP / 2, p.z);
-    tile.rotation.y = p.rot;
-    tile.userData.pos = i;
-    const owner = mesh(box(p.corner ? 1 : 0.8, 0.1, 0.16), mat(0xffffff, { metalness: 0.4 }), 0, TOP / 2 + 0.04, CORNER / 2 + 0.1);
-    owner.visible = false;
-    const buildings = new THREE.Group();
-    buildings.position.set(0, TOP / 2, -0.59);
-    buildings.scale.set(1.2, 1.7, 1.45);
-    tile.add(owner, buildings);
-    scene.add(tile);
-    return { tile, top, owner, buildings, level: 0 };
-  });
+  let board = null, tiles = [], rimLights = [];
+  function buildBoard(next) {
+    board = next;
+    PER = next.length / 4;
+    HALF = CORNER + (PER - 1) / 2;
+    tiles.forEach(({ tile, top }) => { scene.remove(tile); top.map.dispose(); });
+    if (rimLights.length) scene.remove(...rimLights);
+    const grow = (HALF * 2 + 0.5) / (FULL_HALF * 2 + 0.5);
+    base.scale.set(grow, 1, grow);
+    plate.scale.setScalar((HALF - CORNER) / (FULL_HALF - CORNER));
+    tree.group.scale.setScalar(HALF < FULL_HALF ? 0.75 : 1);
+    const edge = HALF + 0.17, along = Array.from({ length: 24 }, (_, i) => -edge + (i * edge) / 12);
+    rimLights = bulbs([[1, 0], [0, 1], [-1, 0], [0, -1]].flatMap(([c, d]) => along.map((a) => [a * c + edge * d, 0.05, a * d - edge * c])), 0.06);
+    scene.add(...rimLights);
+    tiles = next.map((t, i) => {
+      const p = place(i);
+      const top = mat(0xffffff, { map: tileTexture(t, p.corner), roughness: 0.65, metalness: 0 });
+      const tile = mesh(new THREE.BoxGeometry(p.corner ? CORNER - 0.04 : 0.96, TOP, CORNER - 0.04),
+        [side, side, top, side, side, side], p.x, TOP / 2, p.z);
+      tile.rotation.y = p.rot;
+      tile.userData.pos = i;
+      const owner = mesh(box(p.corner ? 1 : 0.8, 0.1, 0.16), mat(0xffffff, { metalness: 0.4 }), 0, TOP / 2 + 0.04, CORNER / 2 + 0.1);
+      owner.visible = false;
+      const buildings = new THREE.Group();
+      buildings.position.set(0, TOP / 2, -0.59);
+      buildings.scale.set(1.2, 1.7, 1.45);
+      tile.add(owner, buildings);
+      scene.add(tile);
+      return { tile, top, owner, buildings, level: 0 };
+    });
+  }
+  buildBoard(Game.BOARD);
 
   const ring = (color) => {
     const m = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.045, 10, 40), new THREE.MeshBasicMaterial({ color }));
@@ -527,7 +543,7 @@ function create(container, onPick) {
   let follow = true, followed = null;
   const homeTarget = new THREE.Vector3(0, 0, 1.3);
   const homePosition = () => {
-    const k = Math.max(1, 1.45 / camera.aspect);
+    const k = Math.max(1, 1.45 / camera.aspect) * Math.max(0.8, HALF / FULL_HALF);
     return new THREE.Vector3(0, 12.4 * k, 10.6 * k).add(homeTarget);
   };
   controls.addEventListener("start", () => { follow = false; controls.autoRotate = false; });
@@ -572,14 +588,13 @@ function create(container, onPick) {
     });
   }
   async function walk(state, id, from, to) {
-    const token = tokens[id], forward = (to - from + 40) % 40;
-    const jailed = state.players[id].inJail && to === 10;
+    const token = tokens[id], length = board.length, steps = (to - from + length) % length;
+    const jailed = state.players[id].inJail && board[to].type === "jail";
     followed = token;
     if (jailed) return hop(token, spot(state, id, to), 800, 3);
-    const back = forward === 37;
-    const steps = back ? 3 : forward, ms = steps > 14 ? 110 : 230;
+    const ms = steps > 14 ? 110 : 230;
     for (let n = 1; n <= steps; n++) {
-      const pos = (from + (back ? -n : n) + 40) % 40;
+      const pos = (from + n) % length;
       await hop(token, spot(state, id, pos), ms, 0.55);
       window.dispatchEvent(new Event("token-hop"));
     }
@@ -662,13 +677,15 @@ function create(container, onPick) {
     const p = place(pos);
     marker.position.set(p.x, TOP + 0.02, p.z);
     marker.rotation.y = p.rot;
-    marker.scale.set(pos % 10 === 0 ? CORNER : 1, 1, CORNER);
+    marker.scale.set(pos % PER === 0 ? CORNER : 1, 1, CORNER);
     marker.visible = true;
     window.dispatchEvent(new CustomEvent("landed", { detail: pos }));
   }
 
   async function play(state) {
-    const fresh = !shown || state.version < shown.version || state.players.length !== shown.players.length;
+    const resized = Game.boardOf(state) !== board;
+    if (resized) { buildBoard(Game.boardOf(state)); pickRing.visible = false; }
+    const fresh = resized || !shown || state.version < shown.version || state.players.length !== shown.players.length;
     if (fresh) {
       tokens.forEach((t) => scene.remove(t));
       marker.visible = false;
