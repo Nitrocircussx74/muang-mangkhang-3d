@@ -241,6 +241,29 @@ s = Game.createGame(["a", "b"], {}, seeded(1)); s.players[0].cash = 10;
 s = Game.apply(s, 0, { type: "roll" }, dice(1, 3)).state;
 assert.deepStrictEqual(kinds(s).slice(-2), ["bankrupt", "win"]);
 
+// ผู้ชนะ: สาเหตุและอันดับ คนล้มทีหลังอยู่เหนือคนล้มก่อน
+const victory = (g) => g.events.find((e) => e.kind === "win");
+s = fresh();
+Object.assign(s.players[1], { bankrupt: true, cash: 0, out: 1 }); s.players[0].cash = 10; s.owner[1] = 2;
+s = Game.apply(s, 0, { type: "roll" }, dice(1, 3)).state;
+assert(victory(s).by === 2 && victory(s).why === "last");
+assert.deepStrictEqual(victory(s).ranking, [{ id: 2, worth: 1500 + Game.BOARD[1].price }, { id: 0, worth: 0 }, { id: 1, worth: 0 }]);
+s = Game.createGame(["a", "b", "c"], { maxRounds: 1 }, seeded(1));
+Object.assign(s, { turn: 2, phase: "end" }); s.players[1].cash = 1800; s.players[2].cash = 1600;
+s = Game.apply(s, 2, { type: "endTurn" }).state;
+assert(s.phase === "over" && victory(s).by === 1 && victory(s).why === "worth");
+assert.deepStrictEqual(victory(s).ranking.map((r) => r.id), [1, 2, 0]);
+
+// ซื้อคืนที่ดินติดจำนอง: เจ้าของเท่านั้น ในตาตัวเอง ราคาจำนอง +10%
+s = fresh(); s.owner[3] = 0; s.mortgaged[3] = true;
+assert(!Game.can(s, 1, { type: "redeem", pos: 3 }) && Game.redeemCost(s, 3) === 39);
+t = Game.apply(s, 0, { type: "redeem", pos: 3 }).state;
+assert(t.players[0].cash === 1461 && !t.mortgaged[3] && t.phase === "roll" && t.turn === 0);
+assert(kinds(t).includes("buy") && t.events[0].text.includes("ซื้อคืน"));
+assert(!Game.can(t, 0, { type: "redeem", pos: 3 }));
+s.players[0].cash = 38;
+assert(!Game.can(s, 0, { type: "redeem", pos: 3 }));
+
 // บอทเล่นกันเอง + กดมั่ว: เกมต้องไม่ค้าง เงินไม่ติดลบ บ้านไม่หาย
 let finished = 0;
 for (let seed = 1; seed <= 600; seed++) {

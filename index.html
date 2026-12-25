@@ -67,6 +67,7 @@
     <div id="yourTurn" class="glass" hidden>🔔 ถึงตาคุณแล้ว</div>
     <section id="reward" hidden></section>
     <section id="fall" hidden></section>
+    <section id="win" hidden></section>
     <section id="landed" class="glass" hidden></section>
     <div id="rollResult" class="glass" hidden></div>
   </div>
@@ -149,16 +150,20 @@
       const spun = news.length > 0 && !!gift && gift.seq !== giftSeq;
       giftSeq = gift?.seq ?? 0;
       $("actions").innerHTML = '<p class="watch">…</p>';
-      const falls = news.filter((e) => e.kind === "bankrupt");
+      if (v.game.phase !== "over") $("win").hidden = true;
+      const falls = news.filter((e) => e.kind === "bankrupt"), win = news.find((e) => e.kind === "win");
+      const others = news.filter((e) => e.kind !== "bankrupt" && e.kind !== "win");
       if (falls.length) {
         await scene.update(v.game, spun && !document.hidden ? () => playSpin(v.game, gift, []) : undefined);
-        const others = news.filter((e) => e.kind !== "bankrupt");
-        tell(others.filter((e) => e.kind !== "win"));
-        showFalls(v.game, falls, others.filter((e) => e.kind === "win"));
+        tell(others);
+        showFalls(v.game, falls, () => finale(v.game, win));
       } else {
         await scene.update(v.game);
-        if (spun) playSpin(v.game, gift, news);
-        else tell(news);
+        if (spun) playSpin(v.game, gift, others).then(() => finale(v.game, win));
+        else {
+          tell(others);
+          finale(v.game, win);
+        }
       }
       if (ticket !== seen) return; // มีสถานะใหม่กว่าแล้ว
       busy = false;
@@ -215,13 +220,13 @@
     }
     const FALL_POPUP_MS = 5000;
     let falls = [], fallTimer = null;
-    /** ป้ายบอกสาเหตุล้มละลายทีละคน แล้วค่อยประกาศ after (ผู้ชนะ) */
+    /** ป้ายบอกสาเหตุล้มละลายทีละคน แล้วค่อยเรียก after */
     function showFalls(g, events, after) {
       const cards = events.map((e, i) => {
         const mine = e.by === view.you, who = mine ? "คุณ" : esc(g.players[e.by].name) + " ";
         const payee = e.to === null ? "ธนาคาร" : e.to === view.you ? "คุณ" : esc(g.players[e.to].name);
         return {
-          mine, after: i === events.length - 1 ? after : [],
+          mine, after: i === events.length - 1 ? after : null,
           html: `<div class="glass fine"><span>💸</span><h2>${who}ล้มละลาย</h2>
             <p>ต้องจ่าย ฿${e.amount.toLocaleString("th-TH")} ให้ ${payee}</p>
             <ul><li>สาเหตุ: ${esc(e.reason)}</li>
@@ -246,7 +251,25 @@
       const [closed, ...rest] = falls;
       falls = rest;
       nextFall();
-      tell(closed.after);
+      closed.after?.();
+    }
+    /** ฉากฉลองแล้วขึ้นป้ายอันดับ · ข้ามถ้า Host เริ่มเกมใหม่ไปแล้ว */
+    async function finale(g, win) {
+      const current = () => view.game?.phase === "over" && view.game.version === g.version;
+      if (!win || !current()) return;
+      $("reward").hidden = true;
+      Sfx.play("fanfare");
+      await scene.celebrate(g);
+      if (!current()) return;
+      const rows = win.ranking.map(({ id, worth }, i) => {
+        const p = g.players[id];
+        return `<li class="${id === win.by ? "first" : ""}"><b>${["🥇", "🥈", "🥉"][i] ?? i + 1}</b><span>${TOKENS[p.character]} ${esc(p.name)}${id === view.you ? " (คุณ)" : ""}</span><strong>${p.bankrupt ? "ล้มละลาย" : "฿" + worth.toLocaleString("th-TH")}</strong></li>`;
+      }).join("");
+      $("win").innerHTML = `<div class="glass"><span>🏆</span><h2>${win.by === view.you ? "คุณชนะ!" : esc(g.players[win.by].name) + " ชนะ!"}</h2>
+        <p>${win.why === "last" ? "เหลือรอดเป็นคนสุดท้าย" : "ทรัพย์สินรวมสูงสุดเมื่อครบ " + g.maxRounds + " รอบ"}</p>
+        <ol>${rows}</ol>
+        ${view.isHost ? '<button id="winAgain" class="primary">เล่นใหม่</button>' : '<p class="watch">รอ Host เริ่มเกมใหม่</p>'}<button id="winClose">ปิด</button></div>`;
+      $("win").hidden = false;
     }
     function giftBoxes(title, lit, extra) {
       $("gift").innerHTML = `<b>${title}</b><ul>${Game.GIFTS.map((g, i) => `<li class="${g.pay ? "fine" : "prize"} ${i === lit ? "lit" : ""}"><span>${g.icon}</span>${g.label}</li>`).join("")}</ul>${extra}`;
@@ -351,7 +374,7 @@
         const deeds = Game.owned(g, p.id).map((pos) => {
           const t = Game.boardOf(g)[pos];
           const color = t.type === "street" ? Game.GROUPS[t.group].color : "#9aa4b2";
-          return `<button class="deed ${g.mortgaged[pos] ? "off" : ""}" data-pos="${pos}" style="border-left-color:${color}">${t.name}</button>`;
+          return `<button class="deed ${g.mortgaged[pos] ? "off" : ""}" data-pos="${pos}" style="border-left-color:${color}">${g.mortgaged[pos] ? "🔒 " : ""}${t.name}</button>`;
         }).join("");
         const now = p.id === g.turn && g.phase !== "over";
         return `<article class="player glass ${now ? "turn" : ""} ${p.bankrupt ? "out" : ""}" style="--c:${COLORS[p.id]}">
@@ -416,6 +439,9 @@
       const builds = Game.owned(g, view.you).filter((pos) => Game.can(g, view.you, { type: "build", pos }))
         .map((pos) => button({ type: "build", pos }, `${Game.level(g, pos) === Game.HOTEL - 1 ? "🏨 สร้างโรงแรม" : "🏠 สร้างบ้าน"} ${Game.boardOf(g)[pos].name} ฿${Game.GROUPS[Game.boardOf(g)[pos].group].cost}`)).join("");
       if (builds) html += `<div class="builds">${builds}</div>`;
+      const redeems = ["roll", "end"].includes(g.phase) ? Game.owned(g, view.you).filter((pos) => g.mortgaged[pos])
+        .map((pos) => button({ type: "redeem", pos }, `🔓 ซื้อคืน ${Game.boardOf(g)[pos].name} ฿${Game.redeemCost(g, pos)}`)).join("") : "";
+      if (redeems) html += `<div class="builds">${redeems}</div>`;
       $("actions").innerHTML = html;
       tickClock();
     }
@@ -430,9 +456,9 @@
       else if (t.type === "street") info = `<small>ค่าเช่า ${t.rents[0]} (ครบสี x2) · บ้าน ${t.rents.slice(1, Game.HOTEL).join("/")} · โรงแรม ${t.rents[Game.HOTEL]} · ตอนนี้คูณ x${Game.tollRate(g)}<br>ค่าสร้าง ฿${Game.GROUPS[t.group].cost}</small>`;
       else if (t.type === "station") info = `<small>ค่าเช่าตามจำนวนสถานี ${[25, 50, 100, 200].slice(0, Game.boardOf(g).filter((x) => x.type === "station").length).join("/")}</small>`;
       else if (t.type === "utility") info = `<small>ค่าเช่า = แต้มเต๋า x4${Game.boardOf(g).filter((x) => x.type === "utility").length > 1 ? " (มีครบสอง x10)" : ""}</small>`;
-      if (t.price) info += `<br><small>ราคา ฿${t.price} · จำนอง ฿${t.price / 2} · ไถ่ถอน ฿${Game.redeemCost(g, selected)}<br>เจ้าของ: ${owner === undefined ? "ไม่มี" : esc(g.players[owner].name)}</small>`;
+      if (t.price) info += `<br><small>ราคา ฿${t.price} · จำนอง ฿${t.price / 2} · ซื้อคืน ฿${Game.redeemCost(g, selected)}<br>เจ้าของ: ${owner === undefined ? "ไม่มี" : esc(g.players[owner].name)}${g.mortgaged[selected] ? "<br>🔒 ติดจำนองอยู่" : ""}</small>`;
       const manage = !busy && owner === view.you && Game.actor(g) === view.you
-        ? [["build", "สร้าง"], ["sell", "ขายสิ่งปลูกสร้าง"], ["mortgage", "จำนอง"], ["redeem", "ไถ่ถอน"]]
+        ? [["build", "สร้าง"], ["sell", "ขายสิ่งปลูกสร้าง"], ["mortgage", "จำนอง"], ["redeem", "ซื้อคืน"]]
           .map(([type, label]) => button({ type, pos: selected }, label)).join("")
         : "";
       $("detail").innerHTML = `<button class="close">✕</button><b>${t.name}</b><br>${info}<div>${manage}</div>`;
@@ -486,12 +512,13 @@
       else if (d.kick !== undefined) session.kick(Number(d.kick));
       else if (d.character !== undefined) session.pick(Number(d.character));
       else if (el.classList.contains("close")) { selected = null; scene.select(null); $("detail").hidden = true; }
+      else if (el.id === "winClose") $("win").hidden = true;
       else if (el.id === "fallOk") closeFall();
       else if (el.id === "rewardOk") $("reward").hidden = true;
       else if (el.id === "create") host(null);
       else if (el.id === "join") { const code = Net.cleanCode($("code").value); if (code) join(code); }
       else if (el.id === "resume") host(Net.cleanCode(new URLSearchParams(location.search).get("room")));
-      else if (el.id === "start" || el.id === "again") session.start(Number($("rounds").value), Number($("limit").value), $("size").value);
+      else if (["start", "again", "winAgain"].includes(el.id)) session.start(Number($("rounds").value), Number($("limit").value), $("size").value);
       else if (el.id === "copy") copyLink();
       else if (el.id === "sound" || el.id === "music") { Sfx.toggle(el.id); labelAudio(); }
       else if (el.id === "camera") scene.resetCamera();

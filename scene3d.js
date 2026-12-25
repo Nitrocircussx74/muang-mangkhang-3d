@@ -629,6 +629,84 @@ function create(container, onPick) {
     });
     return { group, fall };
   }
+  const SPARKS = [0xff3b5c, 0xffc21a, 0x1fae5b, 0x2f7bff, 0xb14dff, 0xff7a1a];
+  const trophy = () => once("trophy", () => sculpt([
+    [cyl(0.26, 0.12, 0.34), GOLD, [0, 0.42, 0]], [cyl(0.29, 0.27, 0.05), GOLD, [0, 0.6, 0]],
+    [cyl(0.04, 0.06, 0.16), GOLD, [0, 0.18, 0]], [cyl(0.17, 0.2, 0.1), GOLD, [0, 0.05, 0]],
+    ...SIDES.map((x) => [new THREE.TorusGeometry(0.12, 0.028, 10, 24), GOLD, [0.27 * x, 0.45, 0]]),
+  ]));
+  const sparkDot = () => once("spark", () => {
+    const c = Object.assign(document.createElement("canvas"), { width: 32, height: 32 }), pen = c.getContext("2d");
+    pen.fillStyle = "#fff"; pen.arc(16, 16, 15, 0, Math.PI * 2); pen.fill();
+    return new THREE.CanvasTexture(c);
+  });
+  function firework(center, i) {
+    const count = 80, at = new Float32Array(count * 3), geo = new THREE.BufferGeometry();
+    const rays = Array.from({ length: count }, () => new THREE.Vector3().randomDirection().multiplyScalar(0.9 + Math.random() * 0.8));
+    geo.setAttribute("position", new THREE.BufferAttribute(at, 3));
+    const points = new THREE.Points(geo, new THREE.PointsMaterial({ color: SPARKS[i % SPARKS.length], map: sparkDot(), size: 0.21, transparent: true, depthWrite: false }));
+    points.frustumCulled = false;
+    points.position.copy(center).add(new THREE.Vector3((i % 2 ? 1 : -1) * (1 + Math.random() * 1.4), 1.1 + Math.random() * 1.3, -1 + Math.random()));
+    const start = 0.06 + i * 0.09;
+    const burst = (p) => {
+      const u = Math.min(1, Math.max(0, (p - start) / 0.28)), reach = 1 - (1 - u) ** 3;
+      points.visible = u > 0 && u < 1;
+      points.material.opacity = Math.min(1, 2 - 2 * u);
+      rays.forEach((r, n) => { at[n * 3] = r.x * reach; at[n * 3 + 1] = r.y * reach - u * u * 0.5; at[n * 3 + 2] = r.z * reach; });
+      geo.attributes.position.needsUpdate = true;
+    };
+    return { points, burst, dispose() { geo.dispose(); points.material.dispose(); } };
+  }
+  function confetti(center) {
+    const paper = SPARKS.map((color) => mat(color, { roughness: 0.8, metalness: 0 }));
+    const group = new THREE.Group();
+    const bits = Array.from({ length: 90 }, (_, i) => {
+      const item = new THREE.Mesh(NOTE, paper[i % paper.length]);
+      item.scale.set(0.35, 1, 0.45);
+      group.add(item);
+      return { item, x: center.x + (Math.random() - 0.5) * 5, z: center.z + (Math.random() - 0.5) * 3.4, lag: Math.random(), pace: 1 + Math.random(), spin: 6 + Math.random() * 12 };
+    });
+    const flutter = (p) => bits.forEach((b) => {
+      const way = p * b.pace * 2 - b.lag;
+      b.item.visible = way > 0;
+      b.item.position.set(b.x + Math.sin(way * 7) * 0.15, TOP + 4.2 * (1 - (((way % 1) + 1) % 1)), b.z);
+      b.item.rotation.set(way * b.spin, way * 4, 0);
+    });
+    return { group, flutter };
+  }
+  let dancer = null;
+  async function celebrate(state) {
+    if (CALM || document.hidden || shown?.version !== state.version) return;
+    const token = tokens[state.winner], center = token.position.clone(), yaw = token.rotation.y;
+    const back = [camera.position.clone(), controls.target.clone()], k = Math.max(1, 1.1 / camera.aspect);
+    const cup = mesh(trophy(), mat(GOLD, { emissive: GOLD, emissiveIntensity: 0.3 }));
+    const rockets = Array.from({ length: 8 }, (_, i) => firework(center, i)), paper = confetti(center);
+    const props = [cup, paper.group, ...rockets.map((r) => r.points)];
+    const pose = (p) => {
+      const grow = Math.min(1, p / 0.12), arrive = Math.min(1, Math.max(0, (p - 0.1) / 0.3));
+      const hopping = Math.abs(Math.sin(p * Math.PI * 6)) * 0.45 * grow;
+      token.position.y = center.y + hopping;
+      token.scale.setScalar(tokenScale * (1 + 0.5 * grow));
+      token.rotation.y = yaw + p * p * (3 - 2 * p) * Math.PI * 6;
+      cup.position.set(center.x, center.y + 1.75 + (1 - arrive) ** 2 * 4 + hopping * 0.5, center.z);
+      cup.rotation.y = p * 9;
+      rockets.forEach((r) => r.burst(p));
+      paper.flutter(p);
+    };
+    dancer = token;
+    followed = null;
+    turnRing.visible = marker.visible = false;
+    pose(0);
+    scene.add(...props);
+    await moveCamera(new THREE.Vector3(0, 4 * k, 5.4 * k).add(center), center.clone().setY(1.3), 700);
+    await tween(4200, pose);
+    scene.remove(...props);
+    rockets.forEach((r) => r.dispose());
+    dancer = null;
+    settle(state, false);
+    if (follow) await resetCamera();
+    else await moveCamera(back[0], back[1], 450);
+  }
   async function goBroke(state, id) {
     const token = tokens[id], center = spot(state, id, state.players[id].pos);
     const k = Math.max(1, 1.1 / camera.aspect), rain = moneyRain(center);
@@ -787,7 +865,7 @@ function create(container, onPick) {
     tree.materials.forEach((m) => { m.opacity = opacity; m.depthWrite = opacity > 0.9; });
   }
   function faceCamera(token) {
-    if (token === followed) return;
+    if (token === followed || token === dancer) return;
     const turn = IDLE_YAW - token.rotation.y;
     token.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.1;
   }
@@ -845,6 +923,10 @@ function create(container, onPick) {
     select(pos) {
       pickRing.visible = pos !== null;
       if (pos !== null) pickRing.position.set(place(pos).x, TOP + 0.03, place(pos).z);
+    },
+    celebrate(state) {
+      queue = queue.then(() => celebrate(state)).catch((e) => console.error("ฉากผู้ชนะผิดพลาด", e));
+      return queue;
     },
     /** คืน promise ที่จบเมื่อฉากแสดงถึง state นี้แล้ว · lead คือสิ่งที่ต้องแสดงจบก่อนเริ่มฉาก */
     update(state, lead) {

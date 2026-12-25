@@ -408,6 +408,7 @@
     });
     if (heir) { heir.cash += p.cash; heir.jailCards += p.jailCards; }
     p.cash = 0; p.jailCards = 0; p.bankrupt = true; p.inJail = false;
+    p.out = s.players.filter((q) => q.bankrupt).length;
     s.debts = s.debts.filter((d) => d.from !== id && d.to !== id);
     say(s, p.name + " ล้มละลาย" + (heir ? " ทรัพย์สินตกเป็นของ " + heir.name : " ทรัพย์สินคืนธนาคาร"));
     if (checkWinner(s)) return;
@@ -419,10 +420,13 @@
     if (id === s.turn && s.phase !== "debt") nextTurn(s);
   }
 
+  const ranking = (s) => s.players.map((p) => ({ id: p.id, worth: p.bankrupt ? 0 : netWorth(s, p.id), out: p.bankrupt ? p.out || 0 : Infinity }))
+    .sort((a, b) => (b.out === a.out ? b.worth - a.worth : b.out - a.out))
+    .map(({ id, worth }) => ({ id, worth }));
   function declareWinner(s, id, why) {
     s.winner = id; s.phase = "over"; s.debts = []; s.auction = null; s.pendingMove = 0;
     say(s, "🏆 " + s.players[id].name + " ชนะ" + why);
-    announce(s, "win", "🏆 " + s.players[id].name + " ชนะ" + why);
+    announce(s, "win", "🏆 " + s.players[id].name + " ชนะ" + why, { by: id, why: alive(s).length === 1 ? "last" : "worth", ranking: ranking(s) });
   }
   function checkWinner(s) {
     const left = alive(s);
@@ -502,7 +506,8 @@
         say(s, p.name + " จำนอง " + boardOf(s)[pos].name); settle(s, rng); break;
       case "redeem":
         p.cash -= redeemCost(s, pos); delete s.mortgaged[pos];
-        say(s, p.name + " ไถ่ถอน " + boardOf(s)[pos].name); break;
+        say(s, p.name + " ซื้อคืน " + boardOf(s)[pos].name);
+        announce(s, "buy", p.name + " ซื้อคืน " + boardOf(s)[pos].name); break;
       case "endTurn": nextTurn(s); break;
       case "bankrupt": bankrupt(s, id, rng); break;
     }
