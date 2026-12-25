@@ -29,6 +29,7 @@
     <div id="roomCode"></div>
     <button id="copy">คัดลอกลิงก์ชวนเพื่อน</button>
     <ul id="seats"></ul>
+    <form id="renameForm" class="row">ชื่อ <input id="newName" maxlength="16" autocomplete="off"><button>เปลี่ยนชื่อ</button></form>
     <p>เลือกตัวละคร</p>
     <div id="characters"></div>
     <div id="hostControls" hidden>
@@ -62,6 +63,8 @@
     <section id="controls" class="glass"><div id="dice"></div><div id="actions"></div></section>
     <ul id="log" class="glass"></ul>
     <section id="gift" class="glass" hidden></section>
+    <div id="yourTurn" class="glass" hidden>🔔 ถึงตาคุณแล้ว</div>
+    <section id="reward" hidden></section>
     <section id="landed" class="glass" hidden></section>
     <div id="rollResult" class="glass" hidden></div>
   </div>
@@ -167,6 +170,34 @@
       Sfx.play(event.kind);
       setTimeout(nextToast, event.kind === "card" ? 3000 : 2000);
     }
+    const TITLE = document.title;
+    let blink = null, bannerTimer = null, rewardTimer = null;
+    function alertTurn() {
+      Sfx.play("turn");
+      navigator.vibrate?.([200, 100, 200]);
+      $("yourTurn").hidden = false;
+      clearTimeout(bannerTimer);
+      bannerTimer = setTimeout(() => { $("yourTurn").hidden = true; }, 3000);
+      clearInterval(blink);
+      let on = false;
+      blink = setInterval(() => { on = !on; document.title = on ? "🔔 ถึงตาคุณแล้ว!" : TITLE; }, 900);
+    }
+    function stopAlert() {
+      clearInterval(blink);
+      clearTimeout(bannerTimer);
+      document.title = TITLE;
+      $("yourTurn").hidden = true;
+    }
+    ["pointerdown", "keydown"].forEach((type) => document.addEventListener(type, stopAlert));
+    function showReward(gift) {
+      const won = Game.GIFTS[gift.index];
+      if (won.pay || gift.by !== view.you) return;
+      $("reward").innerHTML = `<div class="glass"><span>${won.icon}</span><h2>ยินดีด้วย!</h2><p>${won.jailCard ? "คุณได้รับผ้าห่มวิเศษ" : "คุณได้รับ ฿" + won.gain}</p><button id="rewardOk" class="primary">รับทราบ</button></div>`;
+      $("reward").hidden = false;
+      Sfx.play("win");
+      clearTimeout(rewardTimer);
+      rewardTimer = setTimeout(() => { $("reward").hidden = true; }, 4000);
+    }
     function giftBoxes(title, lit, extra) {
       $("gift").innerHTML = `<b>${title}</b><ul>${Game.GIFTS.map((g, i) => `<li class="${g.pay ? "fine" : "prize"} ${i === lit ? "lit" : ""}"><span>${g.icon}</span>${g.label}</li>`).join("")}</ul>${extra}`;
       $("gift").hidden = false;
@@ -184,6 +215,7 @@
         const won = Game.GIFTS[gift.index];
         giftBoxes(title, gift.index, `<p class="${won.pay ? "fine" : "prize"}">${won.label}</p>`);
         tell(news);
+        showReward(gift);
         setTimeout(() => {
           if (run !== spinRun) return;
           spinning = false;
@@ -246,6 +278,7 @@
         const taken = view.seats.some((s, i) => i !== view.you && s.character === c);
         return `<button data-character="${c}" class="${mine === c ? "picked" : ""}" ${taken ? "disabled" : ""}><span>${icon}</span>${TOKEN_NAMES[c]}</button>`;
       }).join("");
+      if (document.activeElement !== $("newName")) $("newName").value = view.seats[view.you]?.name ?? "";
       $("hostControls").hidden = !view.isHost;
       $("start").disabled = view.seats.filter((s) => s.connected).length < 2;
       $("waiting").hidden = view.isHost;
@@ -278,7 +311,8 @@
     /** ปุ่มแสดงเฉพาะคนที่ถึงคิว คนอื่นเป็นโหมดดู */
     function renderActions(g) {
       const who = Game.actor(g), me = g.players[view.you];
-      if (who === view.you && !myTurn) Sfx.play("turn");
+      if (who === view.you && !myTurn) alertTurn();
+      else if (who !== view.you) stopAlert();
       myTurn = who === view.you;
       // ถึงตาทอย: ย้ายแผงปุ่มมาไว้กลางจอ
       $("controls").classList.toggle("center", (g.phase === "roll" || g.phase === "debt") && who === view.you);
@@ -382,6 +416,7 @@
       else if (d.kick !== undefined) session.kick(Number(d.kick));
       else if (d.character !== undefined) session.pick(Number(d.character));
       else if (el.classList.contains("close")) { selected = null; scene.select(null); $("detail").hidden = true; }
+      else if (el.id === "rewardOk") $("reward").hidden = true;
       else if (el.id === "create") host(null);
       else if (el.id === "join") { const code = Net.cleanCode($("code").value); if (code) join(code); }
       else if (el.id === "resume") host(Net.cleanCode(new URLSearchParams(location.search).get("room")));
@@ -393,6 +428,16 @@
         session?.close();
         location.href = location.pathname;
       }
+    });
+
+    $("renameForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const name = $("newName").value.trim();
+      $("newName").blur();
+      if (!name) { $("newName").value = view.seats[view.you]?.name ?? ""; return; }
+      localStorage.setItem("mm_name", name);
+      $("name").value = name;
+      session.rename(name);
     });
 
     // ---------- เริ่มหน้า ----------

@@ -11,7 +11,7 @@
     build: [[200, 0, 0.06, "square"], [200, 0.13, 0.06, "square"], [600, 0.27, 0.18]],
     card: [[988, 0, 0.09], [1175, 0.08, 0.09], [1568, 0.16, 0.22]],
     jail: [[300, 0, 0.3, "sawtooth", 0.4], [200, 0.25, 0.4, "sawtooth", 0.4]],
-    turn: [[784, 0, 0.14], [1046, 0.14, 0.26]],
+    turn: [[1046, 0, 0.3, "triangle", 2.6], [1318, 0.22, 0.3, "triangle", 2.6], [1568, 0.44, 0.7, "triangle", 2.8], [3136, 0.44, 0.5, "sine", 0.8]],
     win: [[523, 0, 0.15], [659, 0.15, 0.15], [784, 0.3, 0.15], [1046, 0.45, 0.5]],
   };
   SOUNDS.bankrupt = SOUNDS.jail;
@@ -76,7 +76,17 @@
     state,
     unlock,
     play(name) {
-      if (!state.sound || !ctx || document.hidden) return;
+      // เสียงถึงตาต้องดังแม้อยู่แท็บอื่น เสียงอื่นเงียบตอนซ่อนแท็บ
+      const alert = name === "turn";
+      if (!state.sound || !ctx || (document.hidden && !alert)) return;
+      if (alert) {
+        ctx.resume();
+        if (band) { // หรี่เพลงให้กระดิ่งเด่น
+          band.gain.cancelScheduledValues(ctx.currentTime);
+          band.gain.setValueAtTime(0.2, ctx.currentTime);
+          band.gain.linearRampToValueAtTime(1, ctx.currentTime + 1.8);
+        }
+      }
       (SOUNDS[name] || []).forEach((args) => tone(...args));
     },
     toggle(key) {

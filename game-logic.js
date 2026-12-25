@@ -436,7 +436,10 @@
       case "buy":
         p.cash -= boardOf(s)[p.pos].price; s.owner[p.pos] = id;
         say(s, p.name + " ซื้อ " + boardOf(s)[p.pos].name);
-        announce(s, "buy", p.name + " ซื้อ " + boardOf(s)[p.pos].name); afterMove(s); break;
+        announce(s, "buy", p.name + " ซื้อ " + boardOf(s)[p.pos].name);
+        afterMove(s);
+        if (s.phase === "end") nextTurn(s); // ซื้อเสร็จส่งตาต่อเลย ยกเว้นทอยเบิ้ล
+        break;
       case "decline": startAuction(s); break;
       case "bid": {
         const a = s.auction;

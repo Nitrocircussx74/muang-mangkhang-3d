@@ -90,6 +90,20 @@
       sync();
     }
 
+    /** ชื่อซ้ำกับที่นั่งอื่นให้เติมเลขต่อท้าย */
+    function uniqueName(wanted, self) {
+      let unique = wanted;
+      for (let n = 2; seats.some((s, i) => i !== self && s.name === unique); n++) unique = wanted.slice(0, 13) + " " + n;
+      return unique;
+    }
+    // เปลี่ยนได้เฉพาะห้องรอ เพราะเกมที่เริ่มแล้วใช้ชื่อเดิมตอนต่อกลับเข้ามา
+    function rename(i, name) {
+      const wanted = String(name || "").trim().slice(0, 16);
+      if (game || !seats[i] || !wanted) return;
+      seats[i].name = uniqueName(wanted, i);
+      sync();
+    }
+
     function hello(conn, msg) {
       let i = typeof msg.token === "string" ? seatOf(msg.token) : -1;
       // token จาก localStorage ของแท็บอื่นที่ยังเล่นอยู่ = คนใหม่ ไม่ใช่การรีเฟรช
@@ -98,9 +112,7 @@
         const wanted = cleanName(msg.name);
         if (game) i = seats.findIndex((s, n) => n > 0 && !s.connected && s.name === wanted);
         else if (seats.length < MAX_SEATS) {
-          let unique = wanted;
-          for (let n = 2; seats.some((s) => s.name === unique); n++) unique = wanted.slice(0, 13) + " " + n;
-          i = seats.push({ name: unique, token: randomText(20), bot: false, connected: true }) - 1;
+          i = seats.push({ name: uniqueName(wanted, -1), token: randomText(20), bot: false, connected: true }) - 1;
         }
         if (i < 0) {
           send(conn, { t: "reject", reason: game ? "เกมเริ่มแล้ว (ถ้าเคยอยู่ในห้อง ให้ใช้ชื่อเดิม)" : "ห้องเต็มแล้ว (สูงสุด 6 คน)" });
@@ -134,6 +146,7 @@
       if (msg.t === "ping") return send(conn, { t: "pong" });
       const i = seatOf(link.token);
       if (msg.t === "pick" && i >= 0) return choose(i, msg.character);
+      if (msg.t === "rename" && i >= 0) return rename(i, msg.name);
       // v ต้องตรง กันคำสั่งซ้ำ/คำสั่งค้างจากภาพเก่า
       if (msg.t === "action" && game && i >= 0 && msg.v === game.version) act(i, msg.action);
     }
@@ -177,6 +190,7 @@
     return {
       action: (action) => game && act(0, action),
       pick: (character) => choose(0, character),
+      rename: (name) => rename(0, name),
       start(rounds, limit, size) {
         if (game && game.phase !== "over") return;
         seats = seats.filter((s) => s.connected || s.bot);
@@ -257,6 +271,7 @@
     return {
       action(action) { if (conn && conn.open) conn.send({ t: "action", action, v: version }); },
       pick(character) { if (conn && conn.open) conn.send({ t: "pick", character }); },
+      rename(next) { if (conn && conn.open) conn.send({ t: "rename", name: next }); },
       close() { closed = true; clearInterval(heartbeat); clearTimeout(retryTimer); if (peer) peer.destroy(); },
     };
   }

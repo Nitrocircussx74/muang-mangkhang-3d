@@ -55,6 +55,8 @@ assert.strictEqual(s.players[0].cash, 1490);
 // สร้างบ้านได้โดยไม่ต้องครบสี และขายได้แม้สีเดียวกันมีเจ้าของอื่นสร้างไว้
 s = Game.apply(fresh(), 0, { type: "roll" }, dice(1, 2)).state;
 s = Game.apply(s, 0, { type: "buy" }).state;
+assert(s.turn === 1 && s.phase === "roll"); // ซื้อแล้วจบตาเอง
+s.turn = 0; s.phase = "end"; s.landed = true;
 s = Game.apply(s, 0, { type: "build", pos: 3 }).state;
 assert.strictEqual(s.houses[3], 1);
 assert(!Game.can(s, 0, { type: "build", pos: 1 })); // สร้างได้แค่ช่องที่ยืน
@@ -160,6 +162,11 @@ s = Game.apply(s, 0, Game.timeoutAction(s)).state;
 assert.deepStrictEqual(Game.timeoutAction(s), { type: "pass" });
 s = fresh(); s.phase = "end";
 assert.deepStrictEqual(Game.timeoutAction(s), { type: "endTurn" });
+// ทอยเบิ้ลแล้วซื้อ ยังได้ทอยต่อ
+s = Game.apply(fresh(), 0, { type: "roll" }, dice(3, 3)).state;
+s = Game.apply(s, 0, { type: "buy" }).state;
+assert(s.turn === 0 && s.phase === "roll");
+
 // กระดานหมู่บ้าน 28 ช่อง
 const village = () => Game.createGame(["a", "b"], { size: "small" }, seeded(1));
 const board = Game.boardOf(village());
