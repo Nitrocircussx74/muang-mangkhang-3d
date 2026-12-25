@@ -78,16 +78,31 @@
     return a;
   }
 
+  const CHARACTERS = 6;
+  /** คืนตัวละครของแต่ละที่นั่ง: ใช้ตัวที่เลือกถ้าถูกต้องและยังว่าง ที่เหลือเติมตัวว่างตามลำดับ */
+  function assignCharacters(picks, count) {
+    const taken = new Set();
+    const chosen = Array.from({ length: count }, (_, i) => {
+      const c = picks[i];
+      if (!Number.isInteger(c) || c < 0 || c >= CHARACTERS || taken.has(c)) return null;
+      taken.add(c);
+      return c;
+    });
+    const free = Array.from({ length: CHARACTERS }, (_, c) => c).filter((c) => !taken.has(c));
+    return chosen.map((c) => (c === null ? free.shift() : c));
+  }
+
   function createGame(names, opts = {}, rng = Math.random) {
     if (names.length < 2 || names.length > 6) throw new Error("ต้องมีผู้เล่น 2-6 คน");
+    const characters = assignCharacters(opts.characters || [], names.length);
     return {
       players: names.map((name, id) => ({
-        id, name, cash: START_CASH, pos: 0, inJail: false, jailTries: 0, jailCards: 0, bankrupt: false,
+        id, name, character: characters[id], cash: START_CASH, pos: 0, inJail: false, jailTries: 0, jailCards: 0, bankrupt: false,
       })),
       owner: {}, houses: {}, mortgaged: {}, houseBank: 32, hotelBank: 12,
       turn: 0, round: 1, maxRounds: opts.maxRounds || 0,
       phase: "roll", dice: [1, 1], rollSeq: 0, doubles: 0, again: false,
-      debts: [], pendingMove: 0, auction: null, winner: null, version: 0,
+      debts: [], pendingMove: 0, auction: null, winner: null, version: 0, built: false,
       decks: { chance: shuffle(CHANCE.length, rng), fund: shuffle(FUND.length, rng) },
       log: ["เริ่มเกม ตาของ " + names[0]],
     };
@@ -140,7 +155,7 @@
   // ---------- เงื่อนไขของแต่ละ action ----------
   function canBuild(s, id, pos) {
     const t = BOARD[pos];
-    if (!["roll", "end"].includes(s.phase) || !t || t.type !== "street" || s.owner[pos] !== id || s.mortgaged[pos]) return false;
+    if (s.built || !["roll", "end"].includes(s.phase) || !t || t.type !== "street" || s.owner[pos] !== id || s.mortgaged[pos]) return false;
     const lv = level(s, pos);
     if (lv >= 5 || s.players[id].cash < GROUPS[t.group].cost) return false;
     return lv === 4 ? s.hotelBank > 0 : s.houseBank > 0;
@@ -371,7 +386,7 @@
       const best = alive(s).reduce((a, b) => (netWorth(s, b.id) > netWorth(s, a.id) ? b : a));
       return declareWinner(s, best.id, " ด้วยทรัพย์สินรวมสูงสุดเมื่อครบ " + s.maxRounds + " รอบ");
     }
-    s.turn = next; s.doubles = 0; s.again = false; s.phase = "roll";
+    s.turn = next; s.built = false; s.doubles = 0; s.again = false; s.phase = "roll";
     say(s, "— ตาของ " + s.players[next].name);
   }
 
@@ -406,6 +421,7 @@
         const lv = level(s, pos);
         p.cash -= GROUPS[BOARD[pos].group].cost;
         s.houses[pos] = lv + 1;
+        s.built = true;
         if (lv === 4) { s.hotelBank -= 1; s.houseBank += 4; } else s.houseBank -= 1;
         say(s, p.name + " สร้าง" + (lv === 4 ? "โรงแรม" : "บ้านขนมปังขิง") + "ที่ " + BOARD[pos].name); break;
       }
@@ -444,7 +460,7 @@
   }
 
   const Game = {
-    BOARD, GROUPS, JAIL_FINE, createGame, apply, can, actor, botAction,
+    BOARD, GROUPS, JAIL_FINE, assignCharacters, createGame, apply, can, actor, botAction,
     rent, tollRate, owned, level, netWorth, raisable, redeemCost, isDeed,
   };
   if (typeof module !== "undefined") module.exports = Game;

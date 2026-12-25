@@ -75,3 +75,10 @@ nav { top: 10px; right: 10px; display: flex; gap: 6px; }
 
 .builds { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: 100%; max-height: 92px; overflow-y: auto; }
 .builds button, #controls.center .builds button { font-size: 13px; padding: 6px 10px; margin: 0; min-height: 0; }
+
+#characters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+#characters button { display: grid; gap: 2px; justify-items: center; margin: 0; }
+#characters button span { font-size: 26px; }
+#characters button.picked { border-color: #f2c14e; box-shadow: 0 0 12px #f2c14e; }
+#characters button:disabled { opacity: .35; }
+#room { max-height: 100%; overflow-y: auto; }

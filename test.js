@@ -73,11 +73,32 @@ s.owner[3] = 1;
   assert.strictEqual(Game.rent(s, 3, 3), Game.BOARD[3].rents[0] * rate, "ค่าเช่ารอบ " + round);
 });
 
+// สร้างได้ตาละหนึ่งอย่าง นับรวมเบิ้ล และรีเซ็ตเมื่อถึงตาใหม่
+s = fresh();
+s.owner[1] = 0; s.owner[3] = 0;
+s = Game.apply(s, 0, { type: "build", pos: 1 }).state;
+assert(!Game.can(s, 0, { type: "build", pos: 3 }));
+assert(Game.can(s, 0, { type: "sell", pos: 1 }));
+s = Game.apply(s, 0, { type: "roll" }, dice(5, 5)).state; // เบิ้ล ยังตาเดิม
+assert(!Game.can(s, 0, { type: "build", pos: 3 }));
+s.phase = "end"; s.again = false;
+s = Game.apply(s, 0, { type: "endTurn" }).state;
+s.turn = 0; s.phase = "roll";
+s = fresh();
+assert.strictEqual(s.built, false);
+
+// 6 คน และตัวละครไม่ซ้ำ
+const six = ["a", "b", "c", "d", "e", "f"];
+const chars = (picks) => Game.createGame(six, { characters: picks }, seeded(1)).players.map((p) => p.character);
+assert.deepStrictEqual(chars([]), [0, 1, 2, 3, 4, 5]);
+assert.deepStrictEqual(chars([5, null, 0, 5, 99, null]), [5, 1, 0, 2, 3, 4]);
+assert.throws(() => Game.createGame([...six, "g"]));
+
 // บอทเล่นกันเอง + กดมั่ว: เกมต้องไม่ค้าง เงินไม่ติดลบ บ้านไม่หาย
 let finished = 0;
 for (let seed = 1; seed <= 600; seed++) {
   const rng = seeded(seed);
-  const names = ["a", "b", "c", "d"].slice(0, 2 + (seed % 3));
+  const names = ["a", "b", "c", "d", "e", "f"].slice(0, 2 + (seed % 5));
   let g = Game.createGame(names, { maxRounds: seed % 2 ? 60 : 0 }, rng);
   for (let step = 0; step < 6000 && g.phase !== "over"; step++) {
     const id = Game.actor(g);

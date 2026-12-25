@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const Game = window.Game;
-const COLORS = [0xff5a3c, 0x2f9bff, 0x21c07a, 0xb15cff];
+const COLORS = [0xff5a3c, 0x2f9bff, 0x21c07a, 0xb15cff, 0xffd23f, 0xff5fc0];
 const CORNER = 1.6, HALF = CORNER + 4.5, TOP = 0.24;
 const ICONS = { go: "🎅", station: "🚂", utility: "💡", chance: "🎁", fund: "🧦", tax: "🪵", jail: "🌨", park: "☕", gotojail: "🌪" };
 const SNOW = 0xf6faff, GOLD = 0xf2c14e, RED = 0xc8283c, GREEN = 0x1f8a4c, COOKIE = 0xb5713a, WOOD = 0x6b4226, COAL = 0x1c1f2a;
@@ -207,11 +207,39 @@ function gingerbread(color) {
     ring(0.168, [0, 0.815, 0], [HALF_PI, 0, 0]), [ball(0.05), SNOW, [0, 0.97, 0]],
   ];
 }
-const TOKENS = [reindeer, snowman, sleigh, gingerbread];
-function tokenModel(id) {
+function penguin(color) {
+  const back = 0x222a3d, feet = 0xff9a2a;
+  return [
+    [ball(0.2), back, [0, 0.36, 0], [0, 0, 0], [1, 1.35, 1]], [ball(0.165), SNOW, [0.065, 0.34, 0], [0, 0, 0], [0.9, 1.3, 1]],
+    [ball(0.14), back, [0.01, 0.69, 0]], ...eyes(0.135, 0.72, 0.05),
+    ...SIDES.map((s) => [ball(0.045), SNOW, [0.105, 0.715, 0.045 * s]]),
+    [cone(0.045, 0.12, 10), feet, [0.18, 0.675, 0], [0, 0, -HALF_PI]],
+    [torus(0.125, 0.038), color, [0, 0.58, 0], [HALF_PI, 0, 0]], [box(0.05, 0.18, 0.07, 0.02), color, [0.17, 0.48, 0.07], [0, 0, 0.2]],
+    [cone(0.1, 0.18, 16), color, [-0.01, 0.89, 0]], [ball(0.035), SNOW, [-0.01, 0.99, 0]], [torus(0.095, 0.022), SNOW, [-0.01, 0.805, 0], [HALF_PI, 0, 0]],
+    ...SIDES.flatMap((s) => [
+      [ball(0.07), back, [0, 0.4, 0.21 * s], [-0.35 * s, 0, 0], [0.8, 2, 0.45]],
+      [ball(0.06), feet, [0.08, 0.1, 0.09 * s], [0, 0, 0], [1.4, 0.45, 1]]]),
+  ];
+}
+function santa(color) {
+  const skin = 0xf2c09a;
+  return [
+    ...SIDES.flatMap((s) => [
+      [box(0.13, 0.08, 0.09, 0.03), COAL, [0.02, 0.12, 0.08 * s]],
+      [pill(0.055, 0.16), RED, [0, 0.46, 0.2 * s], [0.6 * s * -1, 0, 0]], [ball(0.045), color, [0, 0.35, 0.27 * s]]]),
+    [ball(0.2), RED, [0, 0.36, 0], [0, 0, 0], [1, 1.15, 1]],
+    [torus(0.195, 0.025), color, [0, 0.34, 0], [HALF_PI, 0, 0]], [box(0.03, 0.07, 0.07, 0.008), GOLD, [0.215, 0.34, 0]],
+    [ball(0.13), skin, [0, 0.68, 0]], ...eyes(0.12, 0.71, 0.045),
+    [ball(0.028), 0xe88a7a, [0.135, 0.67, 0]],
+    [ball(0.1), SNOW, [0.07, 0.58, 0], [0, 0, 0], [0.8, 1.1, 1.2]],
+    [torus(0.11, 0.032), SNOW, [0, 0.765, 0], [HALF_PI, 0, 0]],
+    [cone(0.115, 0.22, 18), RED, [-0.02, 0.89, 0], [0, 0, 0.25]], [ball(0.04), SNOW, [-0.05, 1.0, 0]],
+  ];
+}
+const TOKENS = [reindeer, snowman, sleigh, gingerbread, penguin, santa];
+function tokenModel({ id, character }) {
   const g = new THREE.Group();
-  g.add(mesh(once("token" + id, () => sculpt([...stand(COLORS[id]), ...TOKENS[id](COLORS[id])])), painted));
-  g.scale.setScalar(1.15);
+  g.add(mesh(once(`token${id}-${character}`, () => sculpt([...stand(COLORS[id]), ...TOKENS[character](COLORS[id])])), painted));
   g.rotation.y = IDLE_YAW;
   return g;
 }
@@ -521,13 +549,14 @@ function create(container, onPick) {
   }
 
   // ---------- หมาก ----------
-  let tokens = [], shown = null, queue = Promise.resolve(), pending = 0;
+  let tokens = [], shown = null, queue = Promise.resolve(), pending = 0, tokenScale = 1.15;
   function spot(state, id, pos) {
     const p = place(pos);
     const here = state.players.filter((q) => !q.bankrupt && q.pos === pos).map((q) => q.id);
     const n = Math.max(0, here.indexOf(id));
     const dx = here.length > 1 ? (n % 2 ? 0.23 : -0.23) : 0;
-    const dz = (here.length > 2 ? (n > 1 ? 0.3 : -0.22) : 0) + 0.12;
+    const rows = Math.ceil(here.length / 2);
+    const dz = (rows > 1 ? (Math.floor(n / 2) - (rows - 1) / 2) * 0.4 : 0) + 0.12;
     return new THREE.Vector3(dx, TOP, dz).applyAxisAngle(new THREE.Vector3(0, 1, 0), p.rot).add(new THREE.Vector3(p.x, 0, p.z));
   }
   function hop(token, to, ms, height) {
@@ -538,7 +567,7 @@ function create(container, onPick) {
       token.position.lerpVectors(from, to, p);
       token.position.y += Math.sin(Math.PI * p) * height;
       const squash = p > 0.8 ? Math.sin(((p - 0.8) / 0.2) * Math.PI) * 0.18 : 0;
-      token.scale.set(1.15 + squash, 1.15 - squash, 1.15 + squash);
+      token.scale.set(tokenScale + squash, tokenScale - squash, tokenScale + squash);
     });
   }
   async function walk(state, id, from, to) {
@@ -614,7 +643,7 @@ function create(container, onPick) {
     state.players.forEach((p) => {
       tokens[p.id].visible = !p.bankrupt;
       tokens[p.id].position.copy(spot(state, p.id, p.pos));
-      tokens[p.id].scale.setScalar(1.15);
+      tokens[p.id].scale.setScalar(tokenScale);
     });
     const p = state.players[state.turn];
     turnRing.visible = state.phase !== "over";
@@ -626,7 +655,8 @@ function create(container, onPick) {
     const fresh = !shown || state.version < shown.version || state.players.length !== shown.players.length;
     if (fresh) {
       tokens.forEach((t) => scene.remove(t));
-      tokens = state.players.map((p) => { const t = tokenModel(p.id); scene.add(t); return t; });
+      tokenScale = state.players.length > 4 ? 0.85 : 1.15;
+      tokens = state.players.map((p) => { const t = tokenModel(p); scene.add(t); return t; });
       controls.autoRotate = false;
       settle(state, false);
       dice.forEach((d, i) => d.quaternion.copy(faceUp(state.dice[i], i ? 0.3 : -0.2)));

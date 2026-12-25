@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const PREFIX = "muangmk3d-", MAX_SEATS = 4;
+  const PREFIX = "muangmk3d-", MAX_SEATS = 6;
   const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, RETRY_MS = 3000, MAX_RETRY = 30;
   const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -39,7 +39,7 @@
     const seatOf = (token) => seats.findIndex((s) => s.token === token);
     const view = (you) => ({
       code: roomCode, you, isHost: you === 0, maxRounds,
-      seats: seats.map(({ name: n, bot, connected }) => ({ name: n, bot, connected })),
+      seats: seats.map(({ name: n, bot, connected, character }) => ({ name: n, bot, connected, character })),
       game: game && { ...game, decks: undefined }, // ไม่เปิดลำดับการ์ดให้ใครเห็น
     });
 
@@ -70,6 +70,13 @@
       return true;
     }
 
+    function choose(i, character) {
+      if (game || !seats[i] || !Number.isInteger(character) || character < 0 || character > 5) return;
+      if (seats.some((s, n) => n !== i && s.character === character)) return;
+      seats[i].character = character;
+      sync();
+    }
+
     function hello(conn, msg) {
       let i = typeof msg.token === "string" ? seatOf(msg.token) : -1;
       // token จาก localStorage ของแท็บอื่นที่ยังเล่นอยู่ = คนใหม่ ไม่ใช่การรีเฟรช
@@ -83,7 +90,7 @@
           i = seats.push({ name: unique, token: randomText(20), bot: false, connected: true }) - 1;
         }
         if (i < 0) {
-          send(conn, { t: "reject", reason: game ? "เกมเริ่มแล้ว (ถ้าเคยอยู่ในห้อง ให้ใช้ชื่อเดิม)" : "ห้องเต็มแล้ว (สูงสุด 4 คน)" });
+          send(conn, { t: "reject", reason: game ? "เกมเริ่มแล้ว (ถ้าเคยอยู่ในห้อง ให้ใช้ชื่อเดิม)" : "ห้องเต็มแล้ว (สูงสุด 6 คน)" });
           return;
         }
       }
@@ -113,6 +120,7 @@
       link.seen = Date.now();
       if (msg.t === "ping") return send(conn, { t: "pong" });
       const i = seatOf(link.token);
+      if (msg.t === "pick" && i >= 0) return choose(i, msg.character);
       // v ต้องตรง กันคำสั่งซ้ำ/คำสั่งค้างจากภาพเก่า
       if (msg.t === "action" && game && i >= 0 && msg.v === game.version) act(i, msg.action);
     }
@@ -155,12 +163,13 @@
 
     return {
       action: (action) => game && act(0, action),
+      pick: (character) => choose(0, character),
       start(rounds) {
         if (game && game.phase !== "over") return;
         seats = seats.filter((s) => s.connected || s.bot);
         if (seats.length < 2) return onView(view(0));
         maxRounds = rounds;
-        game = Game.createGame(seats.map((s) => s.name), { maxRounds });
+        game = Game.createGame(seats.map((s) => s.name), { maxRounds, characters: seats.map((s) => s.character) });
         sync();
       },
       takeover(i) {
@@ -232,6 +241,7 @@
 
     return {
       action(action) { if (conn && conn.open) conn.send({ t: "action", action, v: version }); },
+      pick(character) { if (conn && conn.open) conn.send({ t: "pick", character }); },
       close() { closed = true; clearInterval(heartbeat); clearTimeout(retryTimer); if (peer) peer.destroy(); },
     };
   }

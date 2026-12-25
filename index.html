@@ -29,11 +29,13 @@
     <div id="roomCode"></div>
     <button id="copy">คัดลอกลิงก์ชวนเพื่อน</button>
     <ul id="seats"></ul>
+    <p>เลือกตัวละคร</p>
+    <div id="characters"></div>
     <div id="hostControls" hidden>
       <label class="row">จำกัดรอบ
         <select id="rounds" autocomplete="off"><option value="0" selected>ไม่จำกัด</option><option value="20">20</option><option value="40">40</option><option value="60">60</option></select>
       </label>
-      <button id="start" class="primary" disabled>เริ่มเกม (2-4 คน)</button>
+      <button id="start" class="primary" disabled>เริ่มเกม (2-6 คน)</button>
     </div>
     <p id="waiting">รอ Host เริ่มเกม…</p>
     <button class="leave">ออกจากห้อง</button>
@@ -62,8 +64,9 @@
     const { Game, Net, Scene3D } = window;
     const $ = (id) => document.getElementById(id);
     const esc = (v) => String(v).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
-    const COLORS = ["#ff5a3c", "#2f9bff", "#21c07a", "#b15cff"];
-    const TOKENS = ["🦌", "⛄", "🛷", "🍪"];
+    const COLORS = ["#ff5a3c", "#2f9bff", "#21c07a", "#b15cff", "#ffd23f", "#ff5fc0"];
+    const TOKENS = ["🦌", "⛄", "🛷", "🍪", "🐧", "🎅"];
+    const TOKEN_NAMES = ["กวาง", "หิมะ", "รถเลื่อน", "คุกกี้", "เพนกวิน", "ซานต้า"];
     const FACES = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
     let session = null, view = null, selected = null, scene = null, busy = false, seen = 0, rollSeq = 0;
 
@@ -129,9 +132,14 @@
     function renderRoom() {
       $("roomCode").textContent = view.code;
       $("seats").innerHTML = view.seats.map((s, i) => `
-        <li><span class="dot" style="background:${COLORS[i]}">${TOKENS[i]}</span><b>${esc(s.name)}</b>
+        <li><span class="dot" style="background:${COLORS[i]}">${TOKENS[s.character] ?? "❔"}</span><b>${esc(s.name)}</b>
         ${i === 0 ? "<em>Host</em>" : ""}${i === view.you ? "<em>คุณ</em>" : ""}<span>${seatState(s)}</span>
         ${view.isHost && !s.connected ? `<button data-kick="${i}">นำออก</button>` : ""}</li>`).join("");
+      const mine = view.seats[view.you]?.character;
+      $("characters").innerHTML = TOKENS.map((icon, c) => {
+        const taken = view.seats.some((s, i) => i !== view.you && s.character === c);
+        return `<button data-character="${c}" class="${mine === c ? "picked" : ""}" ${taken ? "disabled" : ""}><span>${icon}</span>${TOKEN_NAMES[c]}</button>`;
+      }).join("");
       $("hostControls").hidden = !view.isHost;
       $("start").disabled = view.seats.filter((s) => s.connected).length < 2;
       $("waiting").hidden = view.isHost;
@@ -147,7 +155,7 @@
           return `<button class="deed ${g.mortgaged[pos] ? "off" : ""}" data-pos="${pos}" style="border-left-color:${color}">${t.name}</button>`;
         }).join("");
         return `<article class="player glass ${p.id === g.turn && g.phase !== "over" ? "turn" : ""} ${p.bankrupt ? "out" : ""}" style="--c:${COLORS[p.id]}">
-          <header><span class="dot" style="background:${COLORS[p.id]}">${TOKENS[p.id]}</span>
+          <header><span class="dot" style="background:${COLORS[p.id]}">${TOKENS[p.character]}</span>
             <b>${esc(p.name)}${p.id === view.you ? " (คุณ)" : ""}</b>
             <strong>${p.bankrupt ? "ล้มละลาย" : "฿" + p.cash.toLocaleString("th-TH")}</strong></header>
           <small>${seatState(seat)}${p.inJail ? " · ❄ ติดพายุ" : ""}${p.jailCards ? " · ผ้าห่มวิเศษ " + p.jailCards : ""}</small>
@@ -247,6 +255,7 @@
       else if (d.pos !== undefined) pick(Number(d.pos));
       else if (d.takeover !== undefined) session.takeover(Number(d.takeover));
       else if (d.kick !== undefined) session.kick(Number(d.kick));
+      else if (d.character !== undefined) session.pick(Number(d.character));
       else if (el.classList.contains("close")) { selected = null; scene.select(null); $("detail").hidden = true; }
       else if (el.id === "create") host(null);
       else if (el.id === "join") { const code = Net.cleanCode($("code").value); if (code) join(code); }
