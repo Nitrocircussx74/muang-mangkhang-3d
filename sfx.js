@@ -14,6 +14,9 @@
     turn: [[1046, 0, 0.3, "triangle", 2.6], [1318, 0.22, 0.3, "triangle", 2.6], [1568, 0.44, 0.7, "triangle", 2.8], [3136, 0.44, 0.5, "sine", 0.8]],
     win: [[523, 0, 0.15], [659, 0.15, 0.15], [784, 0.3, 0.15], [1046, 0.45, 0.5]],
   };
+  SOUNDS.loan = SOUNDS.buy;
+  SOUNDS.item = SOUNDS.shield = SOUNDS.card;
+  SOUNDS.snow = [[900, 0, 0.12, "triangle"], [500, 0.1, 0.14, "triangle"], [140, 0.26, 0.2, "square", 0.8]];
   SOUNDS.bankrupt = SOUNDS.lost = SOUNDS.jail;
   SOUNDS.chat = [[1175, 0, 0.07, "sine", 0.7], [1568, 0.07, 0.12, "sine", 0.7]];
   SOUNDS.slip = [[1400, 0, 0.08, "square", 0.5], [900, 0.1, 0.16, "triangle"], [500, 0.24, 0.3, "triangle"]];

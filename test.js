@@ -356,6 +356,76 @@ assert(s.phase === "fork" && s.steps === 1 && s.players[0].cash === 1450);
 s = rollAt(21, [1, 2]);
 assert(s.players[0].inJail && s.players[0].pos === 8);
 
+// กู้เงิน: ก่อนทอยเท่านั้น ทีละก้อน คืนก่อนได้
+const with0 = (set) => { const g = fresh(); set?.(g); return g; };
+const borrow = { type: "borrow", amount: 500 };
+s = Game.apply(fresh(), 0, borrow).state;
+assert(s.players[0].cash === 2000 && s.turn === 0 && s.phase === "roll" && kinds(s).includes("loan"));
+assert.deepStrictEqual(s.players[0].loan, { due: 600, left: 8 });
+assert.strictEqual(Game.netWorth(s, 0), 1400);
+assert(!Game.can(s, 0, borrow) && !Game.can(s, 1, borrow) && !Game.can(fresh(), 0, { type: "borrow", amount: 300 }));
+assert(!Game.can(with0((g) => { g.landed = true; }), 0, borrow));
+t = Game.apply(s, 0, { type: "repay" }).state;
+assert(t.players[0].cash === 1400 && t.players[0].loan === null && !Game.can(t, 0, { type: "repay" }));
+assert(!Game.can(with0((g) => { g.players[0].cash = 599; g.players[0].loan = { due: 600, left: 3 }; }), 0, { type: "repay" }));
+// ได้เล่นครบ 8 ตาก่อนถูกหัก จ่ายแล้วยังได้ทอยตานั้น
+const turnTo0 = (g) => { Object.assign(g, { turn: 2, phase: "end" }); return Game.apply(g, 2, { type: "endTurn" }).state; };
+for (let n = 7; n >= 1; n--) { s = turnTo0(s); assert(s.players[0].loan.left === n && s.players[0].cash === 2000); }
+s = turnTo0(s);
+assert(s.players[0].cash === 1400 && !s.players[0].loan && s.turn === 0 && s.phase === "roll" && Game.can(s, 0, { type: "roll" }));
+// ครบกำหนดแต่เงินไม่พอ: จำนองแล้วได้ทอยต่อ ไม่มีอะไรขาย = ล้มละลาย
+const overdue = (set) => turnTo0(with0((g) => { g.players[0].cash = 100; g.players[0].loan = { due: 240, left: 1 }; set?.(g); }));
+s = overdue((g) => { g.owner[39] = 0; });
+assert(s.phase === "debt" && Game.actor(s) === 0);
+s = Game.apply(s, 0, { type: "mortgage", pos: 39 }).state;
+assert(s.phase === "roll" && s.turn === 0 && s.players[0].cash === 60);
+s = overdue();
+assert(s.players[0].bankrupt && passed(s) && fall(s).reason.includes("เงินกู้") && fall(s).to === null);
+
+// ร้านค้า: ตาละชิ้น ถือได้ 3 ชิ้น
+const shop = (item) => ({ type: "shop", item });
+s = Game.apply(fresh(), 0, shop("snow")).state;
+assert(s.players[0].cash === 1400 && s.players[0].items[0] === "snow" && !Game.can(s, 0, shop("shield")));
+assert(!Game.can(fresh(), 0, shop("gold")) && !Game.can(fresh(), 0, shop("toString")) && !Game.can(fresh(), 1, shop("snow")));
+assert(!Game.can(with0((g) => { g.players[0].items = ["snow", "snow", "dice"]; }), 0, shop("snow")));
+assert(!Game.can(with0((g) => { g.players[0].cash = 99; }), 0, shop("snow")));
+assert.deepStrictEqual([1, 3, 5, 7].map((round) => Game.itemPrice({ round }, "shield")), [150, 300, 600, 1200]);
+assert.strictEqual(Game.itemPrice({ round: 7 }, "dice"), 200);
+assert(!Game.can(with0((g) => { g.landed = true; }), 0, shop("snow")));
+// ลูกหิมะ: หยุด 1 ตา แล้วต้องได้เล่นก่อนถึงโดนซ้ำ
+const snow = { type: "useSnow", target: 1 };
+assert(!Game.can(s, 0, { type: "useSnow", target: 0 }) && !Game.can(s, 0, { type: "useSnow", target: "1" }) && !Game.can(s, 0, { type: "useSnow" }));
+s = Game.apply(s, 0, snow).state;
+assert(s.players[1].skip === 1 && s.players[0].items.length === 0 && s.phase === "roll");
+s.phase = "end"; s = Game.apply(s, 0, { type: "endTurn" }).state;
+assert(s.turn === 2 && s.players[1].skip === 0 && s.events.some((e) => e.kind === "snow"));
+s.players[2].items = ["snow"];
+assert(!Game.can(s, 2, snow));
+Object.assign(s, { turn: 0, phase: "end" }); s = Game.apply(s, 0, { type: "endTurn" }).state;
+assert(s.turn === 1 && !s.players[1].snowed);
+// ลูกเต๋าวิเศษ: เดินตามที่เลือก ไม่ใช่เบิ้ล ใช้ตอนติดพายุไม่ได้
+const magic = (total, set) => Game.apply(with0((g) => { g.players[0].items = ["dice"]; set?.(g); }), 0, { type: "useDice", total });
+for (let n = 2; n <= 12; n++) {
+  s = magic(n).state;
+  assert(s.dice[0] + s.dice[1] === n && s.dice.every((d) => d >= 1 && d <= 6) && !s.again && s.walk.path.length === n && s.rollSeq === 1);
+}
+assert(!magic(1).ok && !magic(13).ok && !magic(2.5).ok && !magic(5, (g) => { g.players[0].inJail = true; }).ok);
+// ป้าย x2: ครั้งเดียว ติดซ้ำไม่ได้ เฉพาะที่ของตัวเองที่ไม่ติดจำนอง
+const signAt = (set) => Game.apply(with0((g) => { g.players[0].items = ["sign", "sign"]; g.owner[3] = 0; set?.(g); }), 0, { type: "useSign", pos: 3 });
+assert(!signAt((g) => { g.owner[3] = 1; }).ok && !signAt((g) => { g.mortgaged[3] = true; }).ok);
+s = signAt().state;
+assert(Game.rent(s, 3, 3) === Game.BOARD[3].rents[0] * 2 && !Game.can(s, 0, { type: "useSign", pos: 3 }));
+s = visit((g) => { g.signs = { 3: true }; });
+assert(s.players[1].cash === 1500 + Game.BOARD[3].rents[0] * 2 && !Game.hasSign(s, 3) && s.events[0].text.includes("ป้าย x2"));
+// บัตรฟรีค่าผ่านทาง: ใช้เองเฉพาะตั้งแต่ 100
+s = visit((g) => { g.houses[3] = 3; g.players[0].items = ["shield"]; });
+assert(s.players[0].cash === 1500 && s.players[1].cash === 1500 && s.players[0].items.length === 0 && s.phase === "takeover" && kinds(s).includes("shield"));
+s = visit((g) => { g.players[0].items = ["shield"]; });
+assert(s.players[0].items.length === 1 && s.players[1].cash > 1500);
+// ห้องที่เซฟไว้ก่อนมีร้านค้า
+s = fresh(); delete s.signs; s.players.forEach((p) => { delete p.items; delete p.loan; delete p.snowed; }); s.owner[3] = 1;
+assert(Game.apply(s, 0, { type: "roll" }, dice(1, 2)).ok && Game.apply(s, 0, shop("sign")).ok && Game.apply(s, 0, borrow).ok);
+
 // บอทเล่นกันเอง + กดมั่ว: เกมต้องไม่ค้าง เงินไม่ติดลบ บ้านไม่หาย
 let finished = 0;
 for (let seed = 1; seed <= 600; seed++) {
@@ -369,12 +439,16 @@ for (let seed = 1; seed <= 600; seed++) {
     if (rng() < 0.3) { // สุ่ม action จัดการทรัพย์สิน
       const types = ["build", "sell", "mortgage", "redeem"];
       const random = { type: types[Math.floor(rng() * 4)], pos: Math.floor(rng() * Game.boardOf(g).length) };
+      const odd = [{ type: "borrow", amount: rng() < 0.5 ? 200 : 500 }, { type: "repay" }, { type: "shop", item: Object.keys(Game.ITEMS)[Math.floor(rng() * 4)] },
+        { type: "useDice", total: 2 + Math.floor(rng() * 11) }, { type: "useSnow", target: Math.floor(rng() * names.length) }, { ...random, type: "useSign" }][Math.floor(rng() * 6)];
       if (Game.can(g, id, random)) action = random;
+      else if (Game.can(g, id, odd)) action = odd;
     }
     const result = Game.apply(g, id, action, rng);
     assert(result.ok, `seed ${seed}: ${g.phase} ปฏิเสธ ${JSON.stringify(action)}`);
     g = result.state;
     g.players.forEach((p) => assert(p.cash >= 0 && Number.isInteger(p.cash), `seed ${seed} cash ${p.cash}`));
+    g.players.forEach((p) => assert(p.items.length <= 3 && (!p.loan || p.loan.left > 0), "ไอเทมหรือหนี้ผิด seed " + seed));
     const built = Object.values(g.houses);
     assert.strictEqual(g.houseBank + built.filter((n) => n < 4).reduce((a, b) => a + b, 0), 32, "houses " + seed);
     assert.strictEqual(g.hotelBank + built.filter((n) => n === 4).length, 12, "hotels " + seed);

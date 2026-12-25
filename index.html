@@ -63,6 +63,7 @@
     <section id="controls" class="glass"><div id="dice"></div><div id="actions"></div></section>
     <ul id="log" class="glass"></ul>
     <section id="gift" class="glass" hidden></section>
+    <section id="market" class="glass" hidden></section>
     <div id="turnGlow" hidden></div>
     <div id="yourTurn" class="glass" hidden>🔔 ถึงตาคุณแล้ว</div>
     <section id="reward" hidden></section>
@@ -494,7 +495,7 @@
         const deeds = Game.owned(g, p.id).map((pos) => {
           const t = Game.boardOf(g)[pos];
           const color = t.type === "street" ? Game.GROUPS[t.group].color : "#9aa4b2";
-          return `<button class="deed ${g.mortgaged[pos] ? "off" : ""}" data-pos="${pos}" style="border-left-color:${color}">${g.mortgaged[pos] ? "🔒 " : ""}${t.name}</button>`;
+          return `<button class="deed ${g.mortgaged[pos] ? "off" : ""}" data-pos="${pos}" style="border-left-color:${color}">${g.mortgaged[pos] ? "🔒 " : ""}${Game.hasSign(g, pos) ? "💰 " : ""}${t.name}</button>`;
         }).join("");
         const now = p.id === g.turn && g.phase !== "over";
         return `<article data-seat="${p.id}" class="player glass ${now ? "turn" : ""} ${p.bankrupt ? "out" : ""}" style="--c:${COLORS[p.id]}">
@@ -502,8 +503,10 @@
           <header><span class="dot" style="background:${COLORS[p.id]}">${TOKENS[p.character]}</span>
             <b title="${esc(p.name)}">${esc(p.name)}</b>${p.id === view.you ? "<em>(คุณ)</em>" : ""}
             <strong>${p.bankrupt ? "ล้มละลาย" : "฿" + p.cash.toLocaleString("th-TH")}</strong></header>
-          <small>${seatState(seat)}${p.inJail ? " · ❄ ติดพายุ" : ""}${p.skip ? " · 🌲 หลงป่า พัก 1 ตา" : ""}${p.jailCards ? " · ผ้าห่มวิเศษ " + p.jailCards : ""}</small>
+          <small>${seatState(seat)}${p.inJail ? " · ❄ ติดพายุ" : ""}${p.skip ? (p.snowed ? " · ❄️ โดนลูกหิมะ พัก 1 ตา" : " · 🌲 หลงป่า พัก 1 ตา") : ""}${p.jailCards ? " · ผ้าห่มวิเศษ " + p.jailCards : ""}</small>
           ${p.bankrupt ? "" : `<small class="salary">ครบรอบหน้ารับ ฿${Game.nextSalary(p)}${p.shortcut ? " (ลัดป่า)" : ""}</small>`}
+          ${p.loan ? `<small class="loan">🏦 หนี้ ฿${p.loan.due} · เหลือ ${p.loan.left} ตา</small>` : ""}
+          ${Game.itemsOf(p).length ? `<small class="items">🎒 ${Game.itemsOf(p).map((item) => `<span title="${Game.ITEMS[item].name}">${Game.ITEMS[item].icon}</span>`).join(" ")}</small>` : ""}
           <div>${deeds}</div>
           ${view.isHost && !seat.connected && !seat.bot && !p.bankrupt ? `<button data-takeover="${p.id}">ให้บอทเล่นแทน</button>` : ""}
         </article>`;
@@ -544,6 +547,7 @@
       if (g.phase === "roll") {
         html += button({ type: "roll" }, "🎲 ทอยเต๋า", 'class="primary"');
         if (me.inJail) html += button({ type: "payJail" }, "จ่าย ฿" + Game.JAIL_FINE) + button({ type: "useCard" }, "ใช้ผ้าห่มวิเศษ");
+        html += marketButtons(g, me);
       } else if (g.phase === "buy") {
         const t = Game.boardOf(g)[me.pos];
         const withHouse = Game.can(g, view.you, { type: "buy", house: true });
@@ -577,6 +581,44 @@
       tickClock();
     }
 
+    const USABLE = { dice: "useDice", sign: "useSign", snow: "useSnow" };
+    let market = null;
+    function marketButtons(g, me) {
+      const uses = Object.keys(USABLE).filter((item) => Game.itemsOf(me).includes(item) && !(item === "dice" && me.inJail))
+        .map((item) => `<button data-market="${item}">${Game.ITEMS[item].icon} ใช้${Game.ITEMS[item].name}</button>`).join("");
+      const open = Game.beforeFirstRoll(g) ? '<button data-market="shop">🛒 ร้านค้า · 🏦 ธนาคาร</button>' : "";
+      return open || uses ? `<div class="builds">${open}${uses}</div>` : "";
+    }
+    function shopPanel(g, me) {
+      const goods = Object.entries(Game.ITEMS).map(([item, it]) =>
+        `<li><span>${it.icon}</span><p><b>${it.name}</b><small>${it.note}</small></p>${button({ type: "shop", item }, "฿" + Game.itemPrice(g, item))}</li>`).join("");
+      const bag = Game.itemsOf(me);
+      const limit = g.shopped ? "ตานี้ซื้อไปแล้ว ซื้อได้อีกในตาหน้า" : bag.length >= Game.MAX_ITEMS ? "กระเป๋าเต็ม ใช้ของก่อนถึงซื้อเพิ่มได้" : "ซื้อได้ตาละ 1 ชิ้น";
+      const bank = me.loan
+        ? `<p>หนี้ <b>฿${me.loan.due}</b> เหลือ ${me.loan.left} ตา ครบแล้วระบบหักให้เอง</p>${button({ type: "repay" }, "คืนเงินกู้ ฿" + me.loan.due)}`
+        : `<p>ดอกเบี้ย 20% คืนภายใน ${Game.LOAN_TURNS} ตาของคุณ ไม่พอจ่ายอาจล้มละลาย</p>${Game.LOANS.map((amount) => button({ type: "borrow", amount }, `กู้ ฿${amount} <small>คืน ฿${Game.loanDue(amount)}</small>`)).join("")}`;
+      return `<h2>🛒 ร้านค้า</h2><p>มีเงิน <b>฿${me.cash.toLocaleString("th-TH")}</b> · ถือ ${bag.length}/${Game.MAX_ITEMS} ชิ้น${bag.length ? " " + bag.map((item) => Game.ITEMS[item].icon).join("") : ""} · ${limit}</p>
+        <ul>${goods}</ul><h2>🏦 ธนาคาร</h2><div class="bank">${bank}</div>`;
+    }
+    function targetPanel(g, item) {
+      const choices = {
+        dice: () => Array.from({ length: 11 }, (_, i) => button({ type: "useDice", total: i + 2 }, i + 2)),
+        sign: () => Game.owned(g, view.you).filter((pos) => Game.can(g, view.you, { type: "useSign", pos }))
+          .map((pos) => button({ type: "useSign", pos }, `${Game.boardOf(g)[pos].name}${Game.level(g, pos) ? " 🏠" + Game.level(g, pos) : ""}`)),
+        snow: () => g.players.filter((p) => p.id !== view.you && !p.bankrupt)
+          .map((p) => button({ type: "useSnow", target: p.id }, `${TOKENS[p.character]} ${esc(p.name)}`)),
+      }[item]();
+      const ask = { dice: "เลือกจำนวนก้าว", sign: "ติดป้ายที่ดินไหน", snow: "ปาใส่ใคร" }[item];
+      return `<h2>${Game.ITEMS[item].icon} ${ask}</h2><div class="targets ${item}">${choices.join("") || "<p>ยังไม่มีที่ดินที่ติดป้ายได้</p>"}</div>`;
+    }
+    function renderMarket(g) {
+      const me = g.players[view.you];
+      const usable = market === "shop" ? Game.beforeFirstRoll(g) : Game.itemsOf(me).includes(market);
+      if (g.phase !== "roll" || Game.actor(g) !== view.you || !usable) market = null;
+      $("market").hidden = !market;
+      if (market) $("market").innerHTML = `<button data-market="" aria-label="ปิด">✕</button>${market === "shop" ? shopPanel(g, me) : targetPanel(g, market)}`;
+    }
+
     function specialNote(t) {
       return {
         fork: "ทางป่า 8 ก้าวถึงทางออก ทางหมู่บ้าน 16 ก้าว · ลัดป่าแล้วรอบนั้นรับเงินครบรอบครึ่งเดียว",
@@ -598,7 +640,7 @@
       else if (t.type === "station") info = `<small>ค่าเช่าตามจำนวนสถานี ${[25, 50, 100, 200].slice(0, Game.boardOf(g).filter((x) => x.type === "station").length).join("/")}</small>`;
       else if (t.type === "utility") info = `<small>ค่าเช่า = แต้มเต๋า x4${Game.boardOf(g).filter((x) => x.type === "utility").length > 1 ? " (มีครบสอง x10)" : ""}</small>`;
       else if (specialNote(t)) info = `<small>${specialNote(t)}</small>`;
-      if (t.price) info += `<br><small>ราคา ฿${t.price} · จำนอง ฿${t.price / 2} · ซื้อคืน ฿${Game.redeemCost(g, selected)}<br>เจ้าของ: ${owner === undefined ? "ไม่มี" : esc(g.players[owner].name)}${g.mortgaged[selected] ? "<br>🔒 ติดจำนองอยู่" : ""}</small>`;
+      if (t.price) info += `<br><small>ราคา ฿${t.price} · จำนอง ฿${t.price / 2} · ซื้อคืน ฿${Game.redeemCost(g, selected)}<br>เจ้าของ: ${owner === undefined ? "ไม่มี" : esc(g.players[owner].name)}${g.mortgaged[selected] ? "<br>🔒 ติดจำนองอยู่" : ""}${Game.hasSign(g, selected) ? "<br>💰 ติดป้าย x2 คนถัดไปจ่าย 2 เท่า" : ""}</small>`;
       const manage = !busy && owner === view.you && Game.actor(g) === view.you
         ? [["build", "สร้าง"], ["sell", "ขายสิ่งปลูกสร้าง"], ["mortgage", "จำนอง"], ["redeem", "ซื้อคืน"]]
           .map(([type, label]) => button({ type, pos: selected }, label)).join("")
@@ -613,6 +655,7 @@
       renderActions(g);
       renderDetail(g);
       renderGift(g);
+      renderMarket(g);
       $("log").innerHTML = g.log.slice(-30).reverse().map((m) => `<li>${esc(m)}</li>`).join("");
     }
 
@@ -632,7 +675,7 @@
     });
     window.addEventListener("dice-result", ({ detail }) => {
       $("rollResult").hidden = !detail;
-      if (detail) $("rollResult").innerHTML = `<b>${detail[0] + detail[1]}</b><span>${detail[0]} + ${detail[1]}${detail[0] === detail[1] ? " · เบิ้ล!" : ""}</span>`;
+      if (detail) $("rollResult").innerHTML = `<b>${detail[0] + detail[1]}</b><span>${detail[0]} + ${detail[1]}${view.game.magic ? " · 🎯 ลูกเต๋าวิเศษ" : detail[0] === detail[1] ? " · เบิ้ล!" : ""}</span>`;
     });
 
     // ---------- ปุ่ม ----------
@@ -649,7 +692,12 @@
       const el = e.target.closest("button");
       if (!el || el.disabled) return;
       const d = el.dataset;
-      if (d.action) { if (!busy) session.action(JSON.parse(d.action)); }
+      if (d.action) {
+        if (busy) return;
+        const action = JSON.parse(d.action);
+        if (Object.values(USABLE).includes(action.type)) { market = null; $("market").hidden = true; }
+        session.action(action);
+      } else if (d.market !== undefined) { market = d.market; if (!busy) renderMarket(view.game); }
       else if (d.pos !== undefined) pick(Number(d.pos));
       else if (d.takeover !== undefined) session.takeover(Number(d.takeover));
       else if (d.kick !== undefined) session.kick(Number(d.kick));
