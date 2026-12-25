@@ -1,29 +1,34 @@
+:root { --night: 9, 19, 46; --red: #c4263a; --green: #1f7f4a; --gold: #ffd873; --frost: rgba(205, 226, 255, .24);
+  --candy: repeating-linear-gradient(115deg, var(--red) 0 14px, #fff 14px 28px, var(--green) 28px 42px, #fff 42px 56px); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 body { font-family: "Noto Sans Thai", "Sukhumvit Set", system-ui, sans-serif; color: #eef4ff;
-  background: radial-gradient(ellipse at 50% 20%, #2b4a7a, #0a0f1f 75%); }
+  background: radial-gradient(ellipse at 50% 10%, #24447f, #0c1838 55%, #060b1c); }
 #stage { position: fixed; inset: 0; touch-action: none; }
-.glass { background: rgba(16, 26, 48, .55); border: 1px solid rgba(255, 255, 255, .16); border-radius: 14px;
-  backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%); box-shadow: 0 8px 30px #0006; }
-button, input, select { font: inherit; color: inherit; border-radius: 9px; border: 1px solid rgba(255, 255, 255, .22); padding: 7px 12px; background: rgba(255, 255, 255, .1); }
+.glass { background: rgba(var(--night), .68); border: 1px solid var(--frost); border-radius: 14px;
+  backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%); box-shadow: 0 8px 30px #0007, inset 0 1px 0 #ffffff2e; }
+button, input, select { font: inherit; color: inherit; border-radius: 9px; border: 1px solid var(--frost); padding: 7px 12px; background: rgba(190, 215, 255, .12); }
 select option { color: #111; }
 button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--gold); }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 button:disabled { opacity: .4; cursor: not-allowed; }
-button.primary { background: linear-gradient(135deg, #ffd873, #f0a12e); border-color: #ffd873; color: #1b1400; font-weight: 700; }
+button.primary { background: linear-gradient(135deg, #d42f45, #a3182a); border-color: var(--gold); color: #fff; font-weight: 700; }
 .status { position: fixed; bottom: 8px; left: 8px; z-index: 5; padding: 4px 10px; border-radius: 20px; font-size: 12px; background: #333; }
 .status:empty { display: none; }
-.status.online { background: #1f7a4a; }
+.status.online { background: var(--green); }
 .status.offline { background: #96701c; }
 .status.error { background: #a83232; }
 
 .panel { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(420px, 94vw); max-height: 94vh; overflow: auto;
   padding: 24px; display: grid; gap: 12px; }
+.panel, #controls { background-image: var(--candy); background-size: 100% 6px; background-repeat: no-repeat; }
 .panel h1 { margin: 0; text-align: center; }
-.panel h1 small { color: #ffd873; }
+.panel h1 small { color: var(--gold); }
 .row { display: flex; gap: 8px; align-items: center; }
 .row input, .row select { flex: 1; min-width: 0; }
-#roomCode { font-size: 32px; letter-spacing: 6px; text-align: center; }
+#roomCode { font-size: 32px; letter-spacing: 6px; text-align: center; color: var(--gold); }
 #seats { list-style: none; padding: 0; display: grid; gap: 8px; }
 #seats li { display: flex; gap: 8px; align-items: center; }
 #seats li span:last-of-type { margin-left: auto; }
@@ -41,12 +46,12 @@ button.primary { background: linear-gradient(135deg, #ffd873, #f0a12e); border-c
 .dot { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 13px; flex: none; }
 .deed { font-size: 11px; padding: 1px 6px; margin: 4px 4px 0 0; border-left-width: 5px; }
 .deed.off { opacity: .45; text-decoration: line-through; }
-#turnInfo { top: 10px; left: 50%; transform: translateX(-50%); padding: 8px 18px; font-weight: 700; color: #ffd873; white-space: nowrap; }
+#turnInfo { top: 10px; left: 50%; transform: translateX(-50%); padding: 8px 18px; font-weight: 700; color: var(--gold); border-color: #ffd87380; white-space: nowrap; }
 nav { top: 10px; right: 10px; display: flex; gap: 6px; }
 #detail { top: 60px; right: 10px; width: 280px; padding: 12px; }
 #detail .close { float: right; padding: 0 8px; }
 #detail div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-#controls { bottom: 12px; left: 50%; transform: translateX(-50%); padding: 10px 14px; width: max-content; max-width: min(620px, 94vw); text-align: center; }
+#controls { bottom: 12px; left: 50%; transform: translateX(-50%); padding: 16px 14px 10px; width: max-content; max-width: min(620px, 94vw); text-align: center; }
 #dice { font-size: 34px; line-height: 1; }
 #actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 #actions p { width: 100%; margin: 2px 0; }

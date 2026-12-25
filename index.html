@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>เมืองมั่งคั่ง 3D — เกมกระดานออนไลน์</title>
+  <title>หมู่บ้านคริสต์มาส 3D — เกมกระดานออนไลน์</title>
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
     { "imports": {
@@ -17,7 +17,7 @@
   <div id="status" class="status"></div>
 
   <main id="lobby" class="panel glass">
-    <h1>🏙 เมืองมั่งคั่ง <small>3D</small></h1>
+    <h1>🎄 หมู่บ้านคริสต์มาส <small>3D</small></h1>
     <label class="row">ชื่อ <input id="name" maxlength="16" placeholder="ชื่อของคุณ"></label>
     <button id="create" class="primary">สร้างห้องใหม่ (Create Room)</button>
     <div class="row"><input id="code" maxlength="8" placeholder="รหัสห้อง"><button id="join">เข้าห้อง</button></div>
@@ -62,7 +62,7 @@
     const $ = (id) => document.getElementById(id);
     const esc = (v) => String(v).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
     const COLORS = ["#ff5a3c", "#2f9bff", "#21c07a", "#b15cff"];
-    const TOKENS = ["🚗", "🎩", "⛵", "🐕"];
+    const TOKENS = ["🦌", "⛄", "🛷", "🍪"];
     const FACES = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
     let session = null, view = null, selected = null, scene = null, busy = false, seen = 0;
 
@@ -146,7 +146,7 @@
           <header><span class="dot" style="background:${COLORS[p.id]}">${TOKENS[p.id]}</span>
             <b>${esc(p.name)}${p.id === view.you ? " (คุณ)" : ""}</b>
             <strong>${p.bankrupt ? "ล้มละลาย" : "฿" + p.cash.toLocaleString("th-TH")}</strong></header>
-          <small>${seatState(seat)}${p.inJail ? " · ⛓ ติดคุก" : ""}${p.jailCards ? " · บัตรอภัยโทษ " + p.jailCards : ""}</small>
+          <small>${seatState(seat)}${p.inJail ? " · ❄ ติดพายุ" : ""}${p.jailCards ? " · ผ้าห่มวิเศษ " + p.jailCards : ""}</small>
           <div>${deeds}</div>
           ${view.isHost && !seat.connected && !seat.bot && !p.bankrupt ? `<button data-takeover="${p.id}">ให้บอทเล่นแทน</button>` : ""}
         </article>`;
@@ -177,7 +177,7 @@
       if (who !== view.you) { $("actions").innerHTML = html + '<p class="watch">👀 โหมดดู</p>'; return; }
       if (g.phase === "roll") {
         html += button({ type: "roll" }, "🎲 ทอยเต๋า", 'class="primary"');
-        if (me.inJail) html += button({ type: "payJail" }, "จ่าย ฿" + Game.JAIL_FINE) + button({ type: "useCard" }, "ใช้บัตรอภัยโทษ");
+        if (me.inJail) html += button({ type: "payJail" }, "จ่าย ฿" + Game.JAIL_FINE) + button({ type: "useCard" }, "ใช้ผ้าห่มวิเศษ");
       } else if (g.phase === "buy") {
         html += button({ type: "buy" }, `ซื้อ ${Game.BOARD[me.pos].name} ฿${Game.BOARD[me.pos].price}`, 'class="primary"') +
           button({ type: "decline" }, "ไม่ซื้อ (ประมูล)");
@@ -185,7 +185,7 @@
         html += [1, 10, 50, 100].map((n) => button({ type: "bid", amount: g.auction.bid + n }, `+${n} = ฿${g.auction.bid + n}`)).join("") +
           button({ type: "pass" }, "ผ่าน");
       } else if (g.phase === "end") html += button({ type: "endTurn" }, "จบเทิร์น", 'class="primary"');
-      else html += "<p>กดโฉนดของคุณเพื่อขายบ้านหรือจำนอง</p>" + button({ type: "bankrupt" }, "ประกาศล้มละลาย");
+      else html += "<p>กดโฉนดของคุณเพื่อขายสิ่งปลูกสร้างหรือจำนอง</p>" + button({ type: "bankrupt" }, "ประกาศล้มละลาย");
       // ปุ่มสร้างบ้านลัด: ช่องที่สร้างได้ตอนนี้
       html += Game.owned(g, view.you).filter((pos) => Game.can(g, view.you, { type: "build", pos }))
         .map((pos) => button({ type: "build", pos }, "🏠 " + Game.BOARD[pos].name)).join("");
@@ -197,7 +197,7 @@
       if (selected === null) return;
       const t = Game.BOARD[selected], owner = g.owner[selected];
       let info = "";
-      if (t.type === "street") info = `<small>ค่าเช่า ${t.rents[0]} (ครบสี x2) · บ้าน ${t.rents.slice(1, 5).join("/")} · โรงแรม ${t.rents[5]}<br>ค่าสร้าง ฿${Game.GROUPS[t.group].cost}</small>`;
+      if (t.type === "street") info = `<small>ค่าเช่า ${t.rents[0]} (ครบสี x2) · บ้าน ${t.rents.slice(1, 5).join("/")} · ปราสาท ${t.rents[5]}<br>ค่าสร้าง ฿${Game.GROUPS[t.group].cost}</small>`;
       else if (t.type === "station") info = "<small>ค่าเช่าตามจำนวนสถานี 25/50/100/200</small>";
       else if (t.type === "utility") info = "<small>ค่าเช่า = แต้มเต๋า x4 (มีครบสอง x10)</small>";
       if (t.price) info += `<br><small>ราคา ฿${t.price} · จำนอง ฿${t.price / 2} · ไถ่ถอน ฿${Game.redeemCost(selected)}<br>เจ้าของ: ${owner === undefined ? "ไม่มี" : esc(g.players[owner].name)}</small>`;

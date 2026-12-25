@@ -2,11 +2,18 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const Game = window.Game;
 const COLORS = [0xff5a3c, 0x2f9bff, 0x21c07a, 0xb15cff];
 const CORNER = 1.6, HALF = CORNER + 4.5, TOP = 0.24;
-const ICONS = { go: "➜", station: "🚉", utility: "💡", chance: "❓", fund: "🎁", tax: "💸", jail: "⛓", park: "🅿", gotojail: "👮" };
+const ICONS = { go: "🎅", station: "🚂", utility: "💡", chance: "🎁", fund: "🧦", tax: "🪵", jail: "🌨", park: "☕", gotojail: "🌪" };
+const SNOW = 0xf6faff, GOLD = 0xf2c14e, RED = 0xc8283c, GREEN = 0x1f8a4c, COOKIE = 0xb5713a, WOOD = 0x6b4226, COAL = 0x1c1f2a;
+const BULBS = [0xff4a4a, 0x4dff8a, 0xffd35a, 0x6cc4ff];
+const TREE = { x: 0, z: -1.1, radius: 1.1, height: 2.5 };
+const IDLE_YAW = -Math.PI / 2 + 0.55; // หันหน้าเฉียงเข้าหากล้องตอนยืนพัก
+const SNOWFLAKES = 450, SNOW_AREA = 28, SNOW_TOP = 13;
+const CALM = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const FONT = '"Noto Sans Thai", "Sukhumvit Set", system-ui, sans-serif';
 
 // ---------- ตำแหน่งช่อง ----------
@@ -32,22 +39,58 @@ function fitText(ctx, text, x, y, max, size, weight = 700) {
   do { ctx.font = `${weight} ${size}px ${FONT}`; size -= 2; } while (ctx.measureText(text).width > max && size > 14);
   ctx.fillText(text, x, y);
 }
+/** แบ่งชื่อยาวเป็น 2 บรรทัดตรงรอยต่อคำ ให้ตัวหนังสือใหญ่พออ่าน */
+function splitName(ctx, name, max, size) {
+  ctx.font = `700 ${size}px ${FONT}`;
+  if (ctx.measureText(name).width <= max || !window.Intl?.Segmenter) return [name];
+  const words = [...new Intl.Segmenter("th", { granularity: "word" }).segment(name)].map((w) => w.segment);
+  if (words.length < 2) return [name];
+  const cuts = words.slice(1).map((_, i) => [words.slice(0, i + 1).join("").trim(), words.slice(i + 1).join("").trim()]);
+  const widest = (lines) => Math.max(...lines.map((l) => ctx.measureText(l).width));
+  return cuts.reduce((best, lines) => (widest(lines) < widest(best) ? lines : best));
+}
+function snowflake(ctx, x, y, r) {
+  ctx.lineWidth = Math.max(1.5, r / 9);
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3, at = (d, b) => [x + Math.cos(b) * d, y + Math.sin(b) * d];
+    ctx.moveTo(x, y); ctx.lineTo(...at(r, a));
+    [-0.35, 0.35].forEach((b) => { ctx.moveTo(...at(r * 0.55, a)); ctx.lineTo(...at(r * 0.85, a + b)); });
+  }
+  ctx.stroke();
+}
+/** ขอบหิมะย้อยใต้แถบสี */
+function snowDrip(ctx, w, y) {
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath(); ctx.moveTo(6, y - 12);
+  for (let x = 6, i = 0; x < w - 6; x += 30.5, i++) ctx.quadraticCurveTo(x + 15, y + (i % 2 ? 12 : 24), x + 30.5, y - 12);
+  ctx.lineTo(w - 6, y - 20); ctx.lineTo(6, y - 20); ctx.fill();
+}
+const TEX_SCALE = 1.5; // วาดในพิกัด 256x416 แล้วขยายให้คม
 function tileTexture(t, corner) {
-  return canvasTexture(corner ? 416 : 256, 416, (ctx, w, h) => {
+  const w = corner ? 416 : 256, h = 416;
+  return canvasTexture(w * TEX_SCALE, h * TEX_SCALE, (ctx) => {
+    ctx.scale(TEX_SCALE, TEX_SCALE);
     const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, "#fffdf6"); bg.addColorStop(1, "#e9e3d2");
+    bg.addColorStop(0, "#ffffff"); bg.addColorStop(1, corner ? "#ffe9e4" : "#e3eefb");
     ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = "#2a3b4d"; ctx.lineWidth = 6; ctx.strokeRect(3, 3, w - 6, h - 6);
-    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#15202b";
+    ctx.strokeStyle = "#b9d3ee";
+    [[w - 34, 392, 18], [30, 388, 14]].forEach((f) => snowflake(ctx, ...f));
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
     if (t.type === "street") {
-      ctx.fillStyle = Game.GROUPS[t.group].color; ctx.fillRect(6, 6, w - 12, 96);
-      ctx.fillStyle = "#15202b";
+      ctx.fillStyle = Game.GROUPS[t.group].color; ctx.fillRect(0, 0, w, 100);
+      snowDrip(ctx, w, 104);
     } else {
-      ctx.font = `110px ${FONT}`; ctx.fillText(ICONS[t.type], w / 2, corner ? 150 : 110);
+      ctx.fillStyle = "#15202b";
+      ctx.font = `110px ${FONT}`; ctx.fillText(ICONS[t.type], w / 2, corner ? 140 : 100);
     }
-    fitText(ctx, t.name, w / 2, 250, w - 24, 46);
+    ctx.strokeStyle = corner ? "#b3202e" : "#1c5a3c"; ctx.lineWidth = 7; ctx.strokeRect(3.5, 3.5, w - 7, h - 7);
+    ctx.fillStyle = "#101a2e";
+    const lines = splitName(ctx, t.name, w - 26, 46);
+    lines.forEach((line, i) => fitText(ctx, line, w / 2, 236 + (i - (lines.length - 1) / 2) * 56, w - 26, 46));
     const value = t.price || t.amount;
-    if (value) fitText(ctx, "฿" + value, w / 2, 355, w - 24, 52, 800);
+    ctx.fillStyle = "#a3182a";
+    if (value) fitText(ctx, "฿" + value, w / 2, 340, w - 60, 52, 800);
   });
 }
 
@@ -62,58 +105,284 @@ const box = (w, h, d, r = 0.03) => new RoundedBoxGeometry(w, h, d, 3, r);
 const cyl = (r1, r2, h) => new THREE.CylinderGeometry(r1, r2, h, 24);
 const ball = (r) => new THREE.SphereGeometry(r, 20, 14);
 
+const pill = (r, len) => new THREE.CapsuleGeometry(r, len, 5, 14);
+const cone = (r, h, n = 20) => new THREE.ConeGeometry(r, h, n);
+const torus = (r, tube, arc = Math.PI * 2) => new THREE.TorusGeometry(r, tube, 8, 24, arc);
+const tube = (points, r) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p))), 24, r, 6);
+function extrude(points, depth) {
+  const geo = new THREE.ExtrudeGeometry(new THREE.Shape(points.map((p) => new THREE.Vector2(...p))), { depth, bevelEnabled: false });
+  return geo.translate(0, 0, -depth / 2);
+}
+
+/** รวมชิ้นส่วน [geometry, สี, ตำแหน่ง, หมุน, ขนาด] เป็น geometry เดียว สีอยู่ใน vertex = วาดครั้งเดียว */
+function sculpt(parts) {
+  const color = new THREE.Color();
+  return mergeGeometries(parts.map(([geo, hex, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1]]) => {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...pos),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...scale)));
+    color.setHex(hex);
+    const count = g.attributes.position.count;
+    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(count * 3).map((_, i) => color.toArray()[i % 3]), 3));
+    return g;
+  }));
+}
+const painted = mat(0xffffff, { vertexColors: true, roughness: 0.6, metalness: 0.05 });
+const icy = mat(0xffffff, { vertexColors: true, roughness: 0.15, metalness: 0.2, emissive: 0x2a78b8, emissiveIntensity: 0.35 });
+const glow = mat(0xffd98a, { emissive: 0xffb63d, emissiveIntensity: 1.5 });
+const cache = new Map();
+const once = (key, make) => { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); };
+
+// ---------- ตัวหมาก (หันหน้าไปทาง +x) ----------
+const HALF_PI = Math.PI / 2, SIDES = [-1, 1];
+const stand = (color) => [[cyl(0.31, 0.33, 0.06), color, [0, 0.03, 0]], [cyl(0.27, 0.29, 0.03), SNOW, [0, 0.07, 0]]];
+const eyes = (x, y, z, r = 0.02) => SIDES.map((s) => [ball(r), COAL, [x, y, z * s]]);
+
+function reindeer(color) {
+  const fur = 0x9a6236, pale = 0xe6c9a0, horn = 0xe9d3a6;
+  return [
+    [pill(0.12, 0.22), fur, [-0.05, 0.38, 0], [0, 0, HALF_PI]],
+    [cyl(0.137, 0.137, 0.2), color, [-0.07, 0.385, 0], [0, 0, HALF_PI]],
+    ...[-0.17, 0.03].map((x) => [torus(0.135, 0.014), GOLD, [x, 0.385, 0], [0, HALF_PI, 0]]),
+    [cyl(0.055, 0.08, 0.24), fur, [0.15, 0.51, 0], [0, 0, -0.45]],
+    [torus(0.07, 0.03), color, [0.15, 0.52, 0], [HALF_PI, -0.45, 0]],
+    [ball(0.095), fur, [0.24, 0.66, 0], [0, 0, -0.2], [1.25, 0.95, 0.9]],
+    [ball(0.06), pale, [0.34, 0.625, 0]], [ball(0.026), COAL, [0.395, 0.645, 0]],
+    [ball(0.05), SNOW, [-0.29, 0.45, 0]], ...eyes(0.3, 0.7, 0.06, 0.017),
+    ...[-0.17, 0.08].flatMap((x) => SIDES.flatMap((s) => [
+      [cyl(0.032, 0.025, 0.24), fur, [x, 0.2, 0.07 * s]], [cyl(0.03, 0.032, 0.05), COAL, [x, 0.1, 0.07 * s]]])),
+    ...SIDES.flatMap((s) => [
+      [ball(0.04), fur, [0.17, 0.72, 0.11 * s], [0.5 * s, 0, 0], [0.6, 0.6, 1.4]],
+      [tube([[0.2, 0.73, 0.04 * s], [0.13, 0.84, 0.13 * s], [0.13, 0.95, 0.19 * s], [0.2, 1.04, 0.18 * s]], 0.018), horn],
+      [tube([[0.13, 0.84, 0.13 * s], [0.2, 0.89, 0.16 * s], [0.25, 0.96, 0.15 * s]], 0.014), horn],
+      [tube([[0.13, 0.93, 0.18 * s], [0.07, 0.99, 0.24 * s], [0.07, 1.05, 0.25 * s]], 0.013), horn],
+    ]),
+  ];
+}
+function snowman(color) {
+  return [
+    [ball(0.22), SNOW, [0, 0.27, 0]], [ball(0.16), SNOW, [0, 0.53, 0]], [ball(0.125), SNOW, [0, 0.74, 0]],
+    [cone(0.035, 0.18, 10), 0xff8a2a, [0.2, 0.74, 0], [0, 0, -HALF_PI]], ...eyes(0.11, 0.785, 0.045),
+    ...[0.47, 0.54, 0.6].map((y) => [ball(0.02), COAL, [0.155, y, 0]]),
+    [torus(0.115, 0.04), color, [0, 0.64, 0], [HALF_PI, 0, 0]], [box(0.05, 0.2, 0.08, 0.02), color, [0.15, 0.54, 0.08], [0, 0, 0.15]],
+    [cyl(0.17, 0.17, 0.025), color, [0, 0.835, 0]], [cyl(0.115, 0.105, 0.18), color, [0, 0.93, 0]],
+    [cyl(0.112, 0.112, 0.045), GOLD, [0, 0.87, 0]],
+    ...SIDES.flatMap((s) => [
+      [tube([[0, 0.56, 0.13 * s], [0.03, 0.62, 0.24 * s], [0.04, 0.7, 0.32 * s]], 0.014), WOOD],
+      [tube([[0.03, 0.64, 0.27 * s], [0.07, 0.68, 0.29 * s], [0.1, 0.7, 0.3 * s]], 0.01), WOOD]]),
+  ];
+}
+function sleigh(color) {
+  const shell = [[-0.32, 0.2], [0.22, 0.2], [0.33, 0.27], [0.38, 0.4], [0.35, 0.48], [0.29, 0.47], [0.27, 0.38], [0.18, 0.34],
+    [-0.08, 0.34], [-0.16, 0.42], [-0.2, 0.6], [-0.3, 0.66], [-0.38, 0.6]];
+  const rim = shell.slice(4).map(([x, y]) => [x, y]);
+  return [
+    [extrude(shell, 0.36), color],
+    ...SIDES.flatMap((s) => [
+      [tube(rim.map(([x, y]) => [x, y, 0.18 * s]), 0.018), GOLD],
+      [tube([[-0.38, 0.11, 0.15 * s], [0.24, 0.11, 0.15 * s], [0.4, 0.15, 0.15 * s], [0.47, 0.27, 0.15 * s], [0.4, 0.32, 0.15 * s]], 0.02), GOLD],
+      ...[-0.22, 0.14].map((x) => [cyl(0.014, 0.014, 0.12), GOLD, [x, 0.16, 0.15 * s]])]),
+    [box(0.05, 0.2, 0.3, 0.02), SNOW, [-0.17, 0.5, 0], [0, 0, 0.2]],
+    [ball(0.14), RED, [-0.02, 0.45, -0.02], [0, 0, 0], [1, 1.05, 1]], [cone(0.07, 0.12, 10), RED, [-0.02, 0.61, -0.02], [Math.PI, 0, 0]],
+    [torus(0.045, 0.016), GOLD, [-0.02, 0.575, -0.02], [HALF_PI, 0, 0]],
+    [box(0.13, 0.13, 0.13, 0.01), SNOW, [0.16, 0.42, 0.07], [0, 0.4, 0]], [box(0.035, 0.137, 0.137, 0.005), RED, [0.16, 0.42, 0.07], [0, 0.4, 0]],
+    [box(0.1, 0.17, 0.1, 0.01), GOLD, [0.14, 0.43, -0.1], [0, -0.3, 0]],
+  ];
+}
+function gingerbread(color) {
+  const flat = [0.55, 1, 1], ring = (r, pos, rot) => [torus(r, 0.014), SNOW, pos, rot, flat];
+  return [
+    [ball(0.17), COOKIE, [0, 0.74, 0], [0, 0, 0], flat], [pill(0.125, 0.14), COOKIE, [0, 0.45, 0], [0, 0, 0], flat],
+    ...SIDES.flatMap((s) => [
+      [pill(0.062, 0.15), COOKIE, [0, 0.54, 0.19 * s], [1.15 * s, 0, 0]],
+      [pill(0.072, 0.13), COOKIE, [0, 0.22, 0.085 * s], [-0.2 * s, 0, 0]],
+      [torus(0.063, 0.013), SNOW, [0, 0.565, 0.245 * s], [1.15 * s + HALF_PI, 0, 0]],
+      [torus(0.073, 0.013), SNOW, [0, 0.16, 0.097 * s], [HALF_PI - 0.2 * s, 0, 0]],
+      // หน้าและกระดุมมีทั้งสองด้าน มองจากหลังก็ยังรู้ว่าเป็นคุกกี้
+      ...eyes(0.085 * s, 0.77, 0.055, 0.021),
+      [torus(0.065, 0.012, Math.PI), SNOW, [0.087 * s, 0.725, 0], [0, HALF_PI, Math.PI]],
+      ...[0.38, 0.47].map((y) => [ball(0.028), color, [0.068 * s, y, 0]]),
+      [cone(0.055, 0.1, 12), color, [0.07, 0.585, 0.045 * s], [HALF_PI * s * -1, 0, 0]],
+    ]),
+    [new THREE.SphereGeometry(0.178, 20, 10, 0, Math.PI * 2, 0, HALF_PI * 0.8), color, [0, 0.76, 0], [0, 0, 0], [0.72, 1.05, 1]],
+    ring(0.168, [0, 0.815, 0], [HALF_PI, 0, 0]), [ball(0.05), SNOW, [0, 0.97, 0]],
+  ];
+}
+const TOKENS = [reindeer, snowman, sleigh, gingerbread];
 function tokenModel(id) {
   const g = new THREE.Group();
-  const main = mat(COLORS[id], { metalness: 0.55, roughness: 0.28 });
-  const dark = mat(0x1b222c), light = mat(0xf2f4f8, { metalness: 0.4 });
-  if (id === 0) { // รถ
-    g.add(mesh(box(0.62, 0.16, 0.34, 0.07), main, 0, 0.17), mesh(box(0.32, 0.16, 0.3, 0.07), light, -0.04, 0.3));
-    [-0.2, 0.2].forEach((x) => [-0.18, 0.18].forEach((z) => {
-      const w = mesh(cyl(0.09, 0.09, 0.07), dark, x, 0.09, z); w.rotation.x = Math.PI / 2; g.add(w);
-    }));
-  } else if (id === 1) { // หมวกทรงสูง
-    g.add(mesh(cyl(0.3, 0.3, 0.05), main, 0, 0.03), mesh(cyl(0.2, 0.18, 0.4), main, 0, 0.25),
-      mesh(cyl(0.192, 0.19, 0.08), light, 0, 0.11));
-  } else if (id === 2) { // เรือใบ
-    const hull = mesh(cyl(0.3, 0.17, 0.18), main, 0, 0.11); hull.scale.z = 0.55;
-    const sail = mesh(new THREE.ConeGeometry(0.2, 0.42, 3), light, 0.04, 0.48); sail.scale.z = 0.15;
-    g.add(hull, mesh(cyl(0.018, 0.018, 0.55), dark, -0.06, 0.45), sail);
-  } else { // สุนัข
-    g.add(mesh(box(0.4, 0.2, 0.22, 0.09), main, -0.03, 0.24), mesh(box(0.2, 0.2, 0.2, 0.08), main, 0.2, 0.42),
-      mesh(box(0.13, 0.09, 0.12), light, 0.32, 0.39), mesh(ball(0.03), dark, 0.39, 0.41));
-    [-0.08, 0.08].forEach((z) => g.add(mesh(box(0.06, 0.13, 0.05), dark, 0.16, 0.55, z)));
-    [-0.16, 0.1].forEach((x) => [-0.07, 0.07].forEach((z) => g.add(mesh(cyl(0.04, 0.04, 0.16), main, x, 0.08, z))));
-    const tail = mesh(cyl(0.025, 0.04, 0.22), main, -0.27, 0.38); tail.rotation.z = 0.8; g.add(tail);
-  }
+  g.add(mesh(once("token" + id, () => sculpt([...stand(COLORS[id]), ...TOKENS[id](COLORS[id])])), painted));
   g.scale.setScalar(1.15);
+  g.rotation.y = IDLE_YAW;
   return g;
 }
 
+// ---------- สิ่งปลูกสร้าง ----------
 function house() {
+  const body = once("house", () => sculpt([
+    [extrude([[-0.085, 0], [0.085, 0], [0.085, 0.12], [0, 0.21], [-0.085, 0.12]], 0.19), COOKIE],
+    ...SIDES.flatMap((s) => [
+      [box(0.145, 0.018, 0.23, 0.006), 0x7a4220, [0.056 * s, 0.168, 0], [0, 0, -0.81 * s]],
+      [box(0.135, 0.026, 0.235, 0.01), SNOW, [0.05 * s, 0.188, 0], [0, 0, -0.81 * s]],
+      ...[-0.07, 0, 0.07].map((z, i) => [ball(0.015), i === 1 ? GREEN : RED, [0.07 * s, 0.19, z]]),
+      [cyl(0.011, 0.011, 0.12), RED, [0.083 * s, 0.06, 0.1]], [cyl(0.0115, 0.0115, 0.03), SNOW, [0.083 * s, 0.07, 0.1]],
+    ]),
+    [box(0.19, 0.02, 0.21, 0.008), SNOW, [0, 0.008, 0]],
+    [box(0.05, 0.075, 0.012, 0.004), RED, [0, 0.045, 0.097]], [ball(0.006), GOLD, [0.014, 0.045, 0.105]],
+    [box(0.035, 0.09, 0.035, 0.004), 0x8a4a2a, [0.05, 0.215, -0.05]], [ball(0.024), SNOW, [0.05, 0.262, -0.05], [0, 0, 0], [1, 0.6, 1]],
+  ]));
+  const windows = once("houseGlow", () => sculpt([
+    [cyl(0.018, 0.018, 0.2), 0xffffff, [0, 0.135, 0], [HALF_PI, 0, 0]],
+    [box(0.176, 0.04, 0.045, 0.004), 0xffffff, [0, 0.075, 0]],
+  ]));
   const g = new THREE.Group();
-  const roof = mesh(new THREE.ConeGeometry(0.14, 0.12, 4), mat(0x14764a), 0, 0.2);
-  roof.rotation.y = Math.PI / 4;
-  g.add(mesh(box(0.17, 0.14, 0.2), mat(0x35d07f), 0, 0.07), roof);
+  g.add(mesh(body, painted), mesh(windows, glow));
   return g;
 }
-function hotel() {
+function iceCastle() {
+  const ice = 0xaee3ff, deep = 0x5fb4ec;
+  const tower = (x, z, r, h, roof) => [
+    [cyl(r, r * 1.12, h), ice, [x, h / 2, z]], [cyl(r * 1.25, r * 1.1, 0.035), SNOW, [x, h, z]],
+    [cone(r * 1.25, roof), deep, [x, h + roof / 2 + 0.015, z]], [cone(r * 0.6, roof * 0.5), SNOW, [x, h + roof * 0.79, z]]];
+  const body = once("castle", () => sculpt([
+    [box(0.72, 0.05, 0.36, 0.02), SNOW, [0, 0.02, 0]], [box(0.5, 0.24, 0.18), ice, [0, 0.14, 0]],
+    ...[-0.18, -0.09, 0, 0.09, 0.18].map((x) => [box(0.05, 0.05, 0.19, 0.008), SNOW, [x, 0.28, 0]]),
+    ...tower(-0.27, 0.06, 0.06, 0.34, 0.17), ...tower(0.27, 0.06, 0.06, 0.34, 0.17), ...tower(0, -0.02, 0.095, 0.5, 0.26),
+  ]));
+  const lit = once("castleGlow", () => sculpt([
+    [box(0.08, 0.13, 0.02, 0.008), 0xffffff, [0, 0.09, 0.1]], [box(0.035, 0.06, 0.02, 0.005), 0xffffff, [0, 0.4, 0.075]],
+    ...SIDES.flatMap((s) => [[box(0.045, 0.07, 0.19, 0.005), 0xffffff, [0.14 * s, 0.16, 0]],
+      [box(0.03, 0.05, 0.02, 0.004), 0xffffff, [0.27 * s, 0.24, 0.117]]]),
+  ]));
   const g = new THREE.Group();
-  g.add(mesh(box(0.56, 0.36, 0.26), mat(0xe63950), 0, 0.18), mesh(box(0.62, 0.06, 0.3), mat(0x8d1c2c), 0, 0.39),
-    mesh(box(0.2, 0.14, 0.18), mat(0xffd36b), 0, 0.49));
-  const glass = mat(0xfff2b0, { emissive: 0xffd35a, emissiveIntensity: 0.7 });
-  [-0.18, -0.06, 0.06, 0.18].forEach((x) => [0.11, 0.25].forEach((y) =>
-    g.add(mesh(new THREE.BoxGeometry(0.06, 0.07, 0.275), glass, x, y))));
+  g.add(mesh(body, icy), mesh(lit, glow));
   return g;
+}
+
+// ---------- ของตกแต่ง ----------
+function starGeometry(r, depth) {
+  return extrude(Array.from({ length: 10 }, (_, i) => {
+    const a = HALF_PI + (i * Math.PI) / 5, d = i % 2 ? r * 0.45 : r;
+    return [Math.cos(a) * d, Math.sin(a) * d];
+  }), depth);
+}
+const pineLayers = (r, h, layers) => Array.from({ length: layers }, (_, i) => {
+  const k = 1 - i / (layers + 0.4), lh = (h / layers) * 1.55, y = 0.2 + (i * h * 0.8) / layers + lh / 2;
+  return [[cone(r * k, lh, 18), i % 2 ? 0x1c7044 : 0x175c39, [0, y, 0]],
+    [cone(r * k * 0.62, lh * 0.6, 18), SNOW, [0, y + lh * 0.215, 0]]];
+}).flat();
+function gift(x, z, size, paper, ribbon, yaw) {
+  const at = (geo, color, y, dx = 0) => [geo, color, [x + dx * Math.cos(yaw), y, z - dx * Math.sin(yaw)], [0, yaw, 0]];
+  return [at(box(size, size * 0.8, size, 0.02), paper, size * 0.4), at(box(size * 0.2, size * 0.82, size * 1.03, 0.01), ribbon, size * 0.4),
+    at(box(size * 1.03, size * 0.82, size * 0.2, 0.01), ribbon, size * 0.4),
+    ...SIDES.map((s) => at(torus(size * 0.13, size * 0.04), ribbon, size * 0.9, size * 0.14 * s))];
+}
+/** หลอดไฟสีเดียวกันรวมเป็น InstancedMesh เดียว */
+function bulbs(points, r) {
+  return BULBS.map((hex, c) => {
+    const mine = points.filter((_, i) => i % BULBS.length === c);
+    const m = new THREE.InstancedMesh(new THREE.SphereGeometry(r, 8, 6), new THREE.MeshBasicMaterial({ color: hex, transparent: true }), mine.length);
+    mine.forEach((p, i) => m.setMatrixAt(i, new THREE.Matrix4().makeTranslation(...p)));
+    m.computeBoundingSphere();
+    return m;
+  });
+}
+function blink(strings, now) {
+  strings.forEach((m, i) => {
+    const k = CALM ? 1 : 0.62 + 0.38 * Math.sin(now / 420 + (i * Math.PI) / 2);
+    m.material.color.setHex(BULBS[i % BULBS.length]).multiplyScalar(k);
+  });
+}
+function christmasTree() {
+  const g = new THREE.Group();
+  g.position.set(TREE.x, 0.02, TREE.z);
+  const wood = painted.clone();
+  const gold = glow.clone();
+  [wood, gold].forEach((m) => { m.transparent = true; });
+  g.add(mesh(sculpt([
+    [cyl(0.13, 0.16, 0.4), WOOD, [0, 0.2, 0]], [ball(1), SNOW, [0, 0, 0], [0, 0, 0], [1.05, 0.1, 1.05]],
+    ...pineLayers(TREE.radius * 0.92, 1.95, 4),
+  ]), wood));
+  const spiral = Array.from({ length: 56 }, (_, i) => {
+    const k = i / 56, a = k * Math.PI * 11, r = TREE.radius * (0.84 - 0.74 * k);
+    return [Math.cos(a) * r, 0.36 + k * 1.72, Math.sin(a) * r];
+  });
+  const lights = bulbs(spiral, 0.05);
+  const star = mesh(starGeometry(0.22, 0.07), gold, 0, 2.34);
+  star.castShadow = false;
+  g.add(star, ...lights);
+  return { group: g, star, lights, materials: [wood, gold, ...lights.map((l) => l.material)] };
+}
+function snowfall() {
+  const spread = (n) => (Math.random() - 0.5) * n;
+  const positions = new Float32Array(SNOWFLAKES * 3).map((_, i) => (i % 3 === 1 ? Math.random() * SNOW_TOP : spread(SNOW_AREA)));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  const dot = canvasTexture(32, 32, (ctx) => {
+    const g = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
+    g.addColorStop(0, "#ffff"); g.addColorStop(1, "#fff0");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 32, 32);
+  });
+  const points = new THREE.Points(geo, new THREE.PointsMaterial({ map: dot, size: 0.13, transparent: true, opacity: 0.85, depthWrite: false }));
+  points.frustumCulled = false;
+  const fall = (seconds, now) => {
+    if (CALM) return;
+    for (let i = 0; i < SNOWFLAKES; i++) {
+      const y = positions[i * 3 + 1] - seconds * (0.7 + (i % 7) * 0.09);
+      positions[i * 3 + 1] = y < 0 ? y + SNOW_TOP : y;
+      positions[i * 3] += Math.sin(now / 1100 + i) * seconds * 0.22;
+    }
+    geo.attributes.position.needsUpdate = true;
+  };
+  return { points, fall };
+}
+function starrySky() {
+  const positions = Array.from({ length: 350 }, () => {
+    const a = Math.random() * Math.PI * 2, up = 0.02 + Math.random() * 0.75, flat = Math.sqrt(1 - up * up);
+    return [Math.cos(a) * flat * 90, up * 90, Math.sin(a) * flat * 90];
+  }).flat();
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  return new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xdfe9ff, size: 2, sizeAttenuation: false }));
+}
+
+/** หมู่บ้านรอบกระดาน: ลานหิมะ ต้นสน บ้านขนมปังขิง โคมไฟ */
+function surroundings(scene) {
+  const groundTex = canvasTexture(512, 512, (ctx) => {
+    const g = ctx.createRadialGradient(256, 256, 60, 256, 256, 254);
+    g.addColorStop(0, "#a9bfe8"); g.addColorStop(0.36, "#7f9bd0"); g.addColorStop(0.7, "rgba(48,72,130,.92)"); g.addColorStop(1, "rgba(20,34,74,0)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 512);
+  });
+  const ground = mesh(new THREE.CircleGeometry(26, 48), mat(0xffffff, { map: groundTex, transparent: true, roughness: 1, metalness: 0 }), 0, -0.26);
+  ground.rotation.x = -HALF_PI;
+  ground.castShadow = false;
+  const pines = [[-8.6, -7.4, 1.5], [-10.4, -4.2, 1.9], [-8.9, 0.6, 1.2], [-10.8, 3.8, 1.6], [-9, 7.6, 1.3], [8.7, -7.6, 1.6], [10.6, -3.6, 1.8],
+    [8.9, 1.6, 1.2], [10.6, 5, 1.7], [9.2, 8.2, 1.2], [-5, -9.2, 1.7], [5.2, -9, 1.5]];
+  const forest = new THREE.InstancedMesh(sculpt([[cyl(0.1, 0.13, 0.4), WOOD, [0, 0.2, 0]], ...pineLayers(0.62, 1.5, 3)]), painted, pines.length);
+  pines.forEach(([x, z, k], i) => forest.setMatrixAt(i, new THREE.Matrix4().makeScale(k, k, k).setPosition(x, -0.26, z)));
+  forest.castShadow = true;
+  forest.computeBoundingSphere();
+  const drifts = mesh(sculpt([[-9.4, 5.6, 1.6], [9.6, -5.6, 1.8], [-7.6, -9.4, 1.9], [2.8, -9.4, 1.6], [9.8, 3.2, 1.3], [-9.9, -1.8, 1.5]]
+    .map(([x, z, r]) => [ball(1), 0xa9c0ea, [x, -0.26, z], [0, 0, 0], [r, 0.4, r * 0.75]])), painted);
+  const lamps = [[-7, -7], [7, -7], [-7, 7], [7, 7]];
+  const posts = mesh(sculpt(lamps.flatMap(([x, z]) => [[cyl(0.05, 0.08, 1.3), COAL, [x, 0.38, z]], [cone(0.2, 0.16, 8), COAL, [x, 1.36, z]],
+    [cone(0.17, 0.1, 8), SNOW, [x, 1.42, z]], [torus(0.09, 0.035), GREEN, [x, 0.92, z], [HALF_PI, 0, 0]]])), painted);
+  const flames = mesh(sculpt(lamps.map(([x, z]) => [ball(0.14), 0xffffff, [x, 1.18, z]])), glow);
+  flames.castShadow = false;
+  scene.add(ground, forest, drifts, posts, flames, starrySky());
+  [[-7.9, -4.9, 6, 0.9], [-2.2, -9.4, 7, 0.1], [8.1, -1.2, 6, -1.2], [-8.4, 3.2, 5.5, 1.4], [7.6, -9.6, 6, -0.5]].forEach(([x, z, k, yaw]) => {
+    const h = house(); h.position.set(x, -0.27, z); h.scale.setScalar(k); h.rotation.y = yaw; scene.add(h);
+  });
 }
 
 // ลำดับหน้าของกล่อง: +x -x +y -y +z -z
 const FACES = [3, 4, 1, 6, 2, 5];
 const UPRIGHT = { 1: [0, 0], 6: [Math.PI, 0], 3: [0, Math.PI / 2], 4: [0, -Math.PI / 2], 2: [-Math.PI / 2, 0], 5: [Math.PI / 2, 0] };
 const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
-function die() {
-  const materials = FACES.map((n) => mat(0xffffff, { roughness: 0.25, map: canvasTexture(128, 128, (ctx) => {
-    ctx.fillStyle = "#fbfbff"; ctx.fillRect(0, 0, 128, 128);
-    ctx.fillStyle = n === 1 ? "#e0324b" : "#1a2433";
+function die(color) {
+  const materials = FACES.map((n) => mat(0xffffff, { roughness: 0.3, metalness: 0, map: canvasTexture(128, 128, (ctx) => {
+    ctx.fillStyle = color; ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = "#ffffff";
     PIPS[n].forEach((p) => {
       ctx.beginPath(); ctx.arc(32 + (p % 3) * 32, 32 + Math.floor(p / 3) * 32, n === 1 ? 17 : 12, 0, Math.PI * 2); ctx.fill();
     });
@@ -139,35 +408,51 @@ function create(container, onPick) {
   const controls = new OrbitControls(camera, renderer.domElement);
   Object.assign(controls, { enableDamping: true, minDistance: 5, maxDistance: 45, maxPolarAngle: Math.PI * 0.46, autoRotateSpeed: 0.6 });
 
-  scene.add(new THREE.AmbientLight(0xbfd4ff, 0.9), new THREE.HemisphereLight(0xffffff, 0x223044, 0.5));
-  const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
-  sun.position.set(7, 14, 6);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 40 });
-  sun.shadow.radius = 4; sun.shadow.bias = -0.0005;
-  scene.add(sun);
+  // แสงจันทร์ + ไฟอุ่นดวงเดียวข้างต้นคริสต์มาส ที่เหลือใช้วัสดุเรืองแสง
+  scene.add(new THREE.AmbientLight(0xa9c0ff, 1), new THREE.HemisphereLight(0xdde8ff, 0x2a3558, 0.7));
+  const moon = new THREE.DirectionalLight(0xfff3e2, 2);
+  moon.position.set(7, 14, 6);
+  moon.castShadow = true;
+  moon.shadow.mapSize.set(2048, 2048);
+  Object.assign(moon.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 45 });
+  moon.shadow.radius = 4; moon.shadow.bias = -0.0005; moon.shadow.normalBias = 0.02;
+  const warm = new THREE.PointLight(0xffb45a, 9, 8);
+  warm.position.set(0, 2.2, 0.6);
+  scene.add(moon, warm);
 
-  // โต๊ะ ฐานกระดาน และลานกลาง
-  scene.add(mesh(cyl(13, 13.4, 0.6), mat(0x15233b, { roughness: 0.8 }), 0, -0.55));
-  scene.add(mesh(box(HALF * 2 + 0.5, 0.25, HALF * 2 + 0.5, 0.1), mat(0x0e3f3a, { metalness: 0.4 }), 0, -0.12));
+  // ฐานกระดานและลานน้ำแข็งกลาง
+  surroundings(scene);
+  scene.add(mesh(box(HALF * 2 + 0.5, 0.25, HALF * 2 + 0.5, 0.1), mat(0x9c1c2e, { roughness: 0.4 }), 0, -0.12));
   const centerTex = canvasTexture(1024, 1024, (ctx) => {
-    const g = ctx.createRadialGradient(512, 512, 60, 512, 512, 720);
-    g.addColorStop(0, "#1f7a68"); g.addColorStop(1, "#0d3b39");
+    const g = ctx.createRadialGradient(512, 480, 60, 512, 512, 720);
+    g.addColorStop(0, "#3d74b4"); g.addColorStop(1, "#122a5a");
     ctx.fillStyle = g; ctx.fillRect(0, 0, 1024, 1024);
-    ctx.strokeStyle = "#d9b45a"; ctx.lineWidth = 8;
-    [40, 64].forEach((m) => ctx.strokeRect(m, m, 1024 - 2 * m, 1024 - 2 * m));
-    ctx.textAlign = "center"; ctx.fillStyle = "#f6d88a";
-    ctx.font = `800 110px ${FONT}`; ctx.fillText("เมืองมั่งคั่ง", 512, 250);
-    ctx.font = `600 40px ${FONT}`; ctx.fillText("MUANG MANG KHANG", 512, 320);
+    ctx.strokeStyle = "#ffffff50";
+    [[170, 200, 70], [860, 190, 85], [130, 560, 55], [900, 580, 60], [330, 110, 38], [700, 100, 42], [260, 400, 30], [770, 400, 34]]
+      .forEach((f) => snowflake(ctx, ...f));
+    [["#c8283c", 34, 14], ["#f2c14e", 56, 6]].forEach(([color, m, width]) => {
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.strokeRect(m, m, 1024 - 2 * m, 1024 - 2 * m);
+    });
+    ctx.textAlign = "center"; ctx.fillStyle = "#ffe08a"; ctx.shadowColor = "#0a1838"; ctx.shadowBlur = 14;
+    fitText(ctx, "หมู่บ้านคริสต์มาส", 512, 885, 820, 104, 800);
+    ctx.fillStyle = "#ffffff"; ctx.font = `600 32px ${FONT}`; ctx.fillText("CHRISTMAS VILLAGE", 512, 942);
   });
-  const plate = mesh(new THREE.PlaneGeometry(9, 9), mat(0xffffff, { map: centerTex, roughness: 0.7 }), 0, 0.02);
+  const plate = mesh(new THREE.PlaneGeometry(9, 9), mat(0xffffff, { map: centerTex, roughness: 0.55 }), 0, 0.02);
   plate.rotation.x = -Math.PI / 2;
   plate.castShadow = false;
   scene.add(plate);
 
+  // ต้นคริสต์มาสอยู่ครึ่งหลังของลาน ครึ่งหน้าเว้นไว้ให้ลูกเต๋า
+  const tree = christmasTree(), snow = snowfall();
+  const edge = HALF + 0.17, along = Array.from({ length: 24 }, (_, i) => -edge + (i * edge) / 12);
+  const rimLights = bulbs([[1, 0], [0, 1], [-1, 0], [0, -1]].flatMap(([c, d]) => along.map((a) => [a * c + edge * d, 0.05, a * d - edge * c])), 0.06);
+  scene.add(tree.group, snow.points, ...rimLights, mesh(sculpt([
+    ...gift(-1.45, -0.75, 0.5, RED, GOLD, 0.3), ...gift(1.4, -0.7, 0.46, GREEN, SNOW, -0.35), ...gift(-1.95, -1.35, 0.36, 0x3a7bd5, SNOW, -0.2),
+    ...gift(1.95, -1.4, 0.42, GOLD, RED, 0.5), ...gift(-1.2, -2.05, 0.4, SNOW, RED, 0.6), ...gift(1.25, -2.1, 0.34, 0x8d4ad0, GOLD, 0.1),
+  ]), painted));
+
   // ช่อง 40 ช่อง
-  const side = mat(0xc9bfa4);
+  const side = mat(0xe4eefb);
   const tiles = Game.BOARD.map((t, i) => {
     const p = place(i);
     const top = mat(0xffffff, { map: tileTexture(t, p.corner), roughness: 0.65, metalness: 0 });
@@ -192,7 +477,7 @@ function create(container, onPick) {
     return m;
   };
   const turnRing = ring(0xffd35a), pickRing = ring(0x7ee8ff);
-  const dice = [die(), die()];
+  const dice = [die("#cf1f35"), die("#12843f")];
   dice.forEach((d, i) => { d.position.set(i ? 0.7 : -0.7, 0.4, 1.2); scene.add(d); });
 
   // ---------- แอนิเมชัน ----------
@@ -270,7 +555,7 @@ function create(container, onPick) {
   function rollDice(values) {
     return Promise.all(dice.map((d, i) => {
       const end = new THREE.Vector3((i ? 0.75 : -0.75) + Math.random() * 0.4 - 0.2, 0.4, 1 + Math.random() * 0.9);
-      const start = new THREE.Vector3(end.x + 3.5, 3.5, end.z - 2.5);
+      const start = new THREE.Vector3(end.x + 3.5, 3.5, end.z + 1.2); // เข้าจากด้านหน้า ไม่ผ่านต้นไม้
       const final = faceUp(values[i], Math.random() * Math.PI * 2);
       const axis = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
       const spin = new THREE.Quaternion();
@@ -288,7 +573,7 @@ function create(container, onPick) {
     const grew = level > tile.level;
     tile.level = level;
     tile.buildings.clear();
-    const items = level === 5 ? [hotel()] : Array.from({ length: level }, (_, i) => {
+    const items = level === 5 ? [iceCastle()] : Array.from({ length: level }, (_, i) => {
       const h = house(); h.position.x = (i - (level - 1) / 2) * 0.22; return h;
     });
     items.forEach((m) => tile.buildings.add(m));
@@ -343,6 +628,33 @@ function create(container, onPick) {
     if (moved && follow) await resetCamera();
   }
 
+  // ---------- บรรยากาศ ----------
+  const diceSpot = new THREE.Vector3(0, 0.4, 1.4), sight = new THREE.Line3(), nearest = new THREE.Vector3();
+  const trunk = new THREE.Vector3(TREE.x, TREE.height * 0.35, TREE.z);
+  /** ผู้เล่นหมุนกล้องไปหลังต้นไม้ได้ ถ้าต้นไม้บังลูกเต๋าให้จางลง */
+  function fadeTree() {
+    sight.set(camera.position, diceSpot).closestPointToPoint(trunk, true, nearest);
+    const goal = nearest.distanceTo(trunk) < TREE.radius * 1.35 ? 0.22 : 1;
+    const opacity = THREE.MathUtils.lerp(tree.materials[0].opacity, goal, 0.12);
+    tree.materials.forEach((m) => { m.opacity = opacity; m.depthWrite = opacity > 0.9; });
+  }
+  function faceCamera(token) {
+    if (token === followed) return;
+    const turn = IDLE_YAW - token.rotation.y;
+    token.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.1;
+  }
+  let last = performance.now();
+  function ambience(now) {
+    const seconds = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    snow.fall(seconds, now);
+    blink(tree.lights, now);
+    blink(rimLights, now);
+    if (!CALM) tree.star.rotation.y = Math.sin(now / 1400) * 0.5;
+    fadeTree();
+    tokens.forEach(faceCamera);
+  }
+
   // ---------- วาด ----------
   const size = () => {
     const w = container.clientWidth, h = container.clientHeight;
@@ -364,6 +676,7 @@ function create(container, onPick) {
     });
     trackCamera();
     controls.update();
+    ambience(now);
     renderer.render(scene, camera);
   });
 

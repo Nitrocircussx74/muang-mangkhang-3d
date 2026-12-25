@@ -19,54 +19,54 @@
   const station = (name) => ({ type: "station", name, price: 200 });
   const utility = (name) => ({ type: "utility", name, price: 150 });
   const tile = (type, name, extra) => Object.assign({ type, name }, extra);
-  const chance = () => tile("chance", "โชคชะตา");
-  const fund = () => tile("fund", "กองทุนชุมชน");
+  const chance = () => tile("chance", "ถุงของขวัญ");
+  const fund = () => tile("fund", "ถุงเท้าซานต้า");
 
   const BOARD = [
-    tile("go", "จุดเริ่มต้น"), street("ซอยดินแดง", 0, 60), fund(), street("ตลาดเก่า", 0, 70),
-    tile("tax", "ภาษีรายได้", { amount: 200 }), station("สถานีเหนือ"),
-    street("ท่าน้ำใส", 1, 100), chance(), street("สะพานหมอก", 1, 100), street("หาดเปลือกหอย", 1, 120),
-    tile("jail", "คุก / แวะเยี่ยม"), street("ถนนบัวบาน", 2, 140), utility("การไฟฟ้าเมือง"),
-    street("สวนชงโค", 2, 140), street("ลานลีลาวดี", 2, 160), station("สถานีตะวันออก"),
-    street("ย่านโคมส้ม", 3, 180), fund(), street("ตรอกเครื่องเทศ", 3, 180), street("เวิ้งช่างทอง", 3, 200),
-    tile("park", "จอดพักฟรี"), street("ถนนพลุไฟ", 4, 220), chance(), street("จัตุรัสทับทิม", 4, 220),
-    street("หอนาฬิกาแดง", 4, 240), station("สถานีใต้"),
-    street("ทุ่งรวงทอง", 5, 260), street("เนินดอกคูน", 5, 260), utility("การประปาเมือง"),
-    street("วังน้ำผึ้ง", 5, 280), tile("gotojail", "ไปเข้าคุก"),
-    street("ป่าสนเขียว", 6, 300), street("อุทยานมรกต", 6, 300), fund(), street("หุบเขาใบเตย", 6, 320),
-    station("สถานีตะวันตก"), chance(), street("อ่าวไพลิน", 7, 350),
-    tile("tax", "ภาษีฟุ่มเฟือย", { amount: 100 }), street("ยอดฟ้ามหานคร", 7, 400),
+    tile("go", "บ้านซานต้า"), street("ซอยคุกกี้", 0, 60), fund(), street("ตลาดโกโก้", 0, 70),
+    tile("tax", "ค่าฟืนหน้าหนาว", { amount: 200 }), station("สถานีขั้วโลกเหนือ"),
+    street("ลานน้ำแข็ง", 1, 100), chance(), street("สะพานเกล็ดหิมะ", 1, 100), street("ทะเลสาบเยือกแข็ง", 1, 120),
+    tile("jail", "พายุหิมะ / แวะผิง"), street("ถนนลูกกวาด", 2, 140), utility("โรงไฟประดับ"),
+    street("สวนอมยิ้ม", 2, 140), street("ลานช็อกโกแลต", 2, 160), station("สถานีแสงเหนือ"),
+    street("ย่านเตาผิง", 3, 180), fund(), street("ตรอกอบเชย", 3, 180), street("เวิ้งกระดิ่งทอง", 3, 200),
+    tile("park", "พักจิบโกโก้"), street("ถนนพวงหรีด", 4, 220), chance(), street("จัตุรัสฮอลลี่", 4, 220),
+    street("หอระฆังแดง", 4, 240), station("สถานีดาวตก"),
+    street("ทุ่งดาวทอง", 5, 260), street("เนินเทียนไข", 5, 260), utility("โรงหิมะละลาย"),
+    street("โรงงานของเล่น", 5, 280), tile("gotojail", "ติดพายุหิมะ"),
+    street("ป่าสนคริสต์มาส", 6, 300), street("อุทยานมิสเซิลโท", 6, 300), fund(), street("หุบเขากวางเรนเดียร์", 6, 320),
+    station("สถานีขั้วโลกใต้"), chance(), street("วังน้ำแข็ง", 7, 350),
+    tile("tax", "ค่าห่อของขวัญ", { amount: 100 }), street("ยอดเขาดาวเหนือ", 7, 400),
   ];
   const isDeed = (pos) => Number.isInteger(pos) && BOARD[pos] !== undefined && BOARD[pos].price !== undefined;
   const groupTiles = (g) => BOARD.map((t, i) => (t.group === g ? i : -1)).filter((i) => i >= 0);
 
   // ---------- การ์ดสุ่ม ----------
   const CHANCE = [
-    { text: "ขึ้นรถด่วนไปจุดเริ่มต้น", move: 0 },
-    { text: "นัดเพื่อนที่จัตุรัสทับทิม", move: 23 },
-    { text: "ชมวิวที่ยอดฟ้ามหานคร", move: 39 },
-    { text: "ธุระด่วนที่ถนนบัวบาน", move: 11 },
+    { text: "เกาะรถลากเลื่อนไปบ้านซานต้า", move: 0 },
+    { text: "ร้องเพลงที่จัตุรัสฮอลลี่", move: 23 },
+    { text: "ดูดาวที่ยอดเขาดาวเหนือ", move: 39 },
+    { text: "แวะซื้อขนมที่ถนนลูกกวาด", move: 11 },
     { text: "ตกรถ เดินไปสถานีถัดไป จ่ายค่าเช่าสองเท่า", nearestStation: true },
     { text: "ลืมของ ถอยหลัง 3 ช่อง", back: 3 },
-    { text: "ขายของออนไลน์ได้กำไร รับ 150", gain: 150 },
-    { text: "โดนใบสั่งจอดรถ จ่าย 50", pay: 50 },
-    { text: "เลี้ยงข้าวทุกคน จ่ายคนละ 25", payEach: 25 },
-    { text: "ซ่อมบำรุงอาคาร บ้านหลังละ 25 โรงแรมหลังละ 100", repair: [25, 100] },
-    { text: "ฝ่าไฟแดงรัวๆ ไปเข้าคุก", jail: true },
-    { text: "ได้บัตรอภัยโทษ เก็บไว้ออกจากคุก", jailCard: true },
+    { text: "ขายคุกกี้ได้กำไร รับ 150", gain: 150 },
+    { text: "จอดเลื่อนผิดที่ จ่าย 50", pay: 50 },
+    { text: "เลี้ยงโกโก้ทุกคน จ่ายคนละ 25", payEach: 25 },
+    { text: "ซ่อมบำรุงอาคาร บ้านหลังละ 25 ปราสาทหลังละ 100", repair: [25, 100] },
+    { text: "หลงทางกลางพายุหิมะ", jail: true },
+    { text: "ได้ผ้าห่มวิเศษ เก็บไว้ออกจากพายุ", jailCard: true },
   ];
   const FUND = [
-    { text: "ชนะประกวดสวนหน้าบ้าน รับ 100", gain: 100 },
-    { text: "ธนาคารคำนวณผิดเข้าข้างคุณ รับ 200", gain: 200 },
-    { text: "ค่ารักษาพยาบาล จ่าย 100", pay: 100 },
+    { text: "ชนะประกวดแต่งบ้านคริสต์มาส รับ 100", gain: 100 },
+    { text: "ซานต้าแจกอั่งเปา รับ 200", gain: 200 },
+    { text: "เป็นหวัดหน้าหนาว จ่าย 100", pay: 100 },
     { text: "บริจาคโรงเรียน จ่าย 50", pay: 50 },
-    { text: "วันเกิดคุณ ทุกคนให้ของขวัญคนละ 10", collectEach: 10 },
+    { text: "จับของขวัญ ทุกคนให้คุณคนละ 10", collectEach: 10 },
     { text: "ได้เงินคืนภาษี รับ 20", gain: 20 },
     { text: "ขายของเก่า รับ 45", gain: 45 },
-    { text: "ปรับปรุงทางเท้า บ้านหลังละ 40 โรงแรมหลังละ 115", repair: [40, 115] },
-    { text: "กลับไปจุดเริ่มต้น", move: 0 },
-    { text: "เอกสารภาษีมีปัญหา ไปเข้าคุก", jail: true },
-    { text: "ได้บัตรอภัยโทษ เก็บไว้ออกจากคุก", jailCard: true },
+    { text: "ปรับปรุงทางเท้า บ้านหลังละ 40 ปราสาทหลังละ 115", repair: [40, 115] },
+    { text: "กลับไปบ้านซานต้า", move: 0 },
+    { text: "หิมะถล่ม ติดพายุ", jail: true },
+    { text: "ได้ผ้าห่มวิเศษ เก็บไว้ออกจากพายุ", jailCard: true },
   ];
 
   function shuffle(n, rng) {
@@ -190,7 +190,7 @@
 
   function goToJail(s, p) {
     p.pos = JAIL_POS; p.inJail = true; p.jailTries = 0; s.again = false;
-    say(s, p.name + " ถูกส่งเข้าคุก");
+    say(s, p.name + " ติดพายุหิมะ");
   }
 
   /** ตั้งรายการจ่าย (to = null คือธนาคาร) · จ่ายจริงใน settle() เงินจึงไม่มีวันติดลบ */
@@ -221,7 +221,7 @@
   function moveTo(s, p, pos, passGo) {
     if (passGo && pos < p.pos) {
       p.cash += GO_SALARY;
-      say(s, p.name + " ผ่านจุดเริ่มต้น รับ " + GO_SALARY);
+      say(s, p.name + " ผ่านบ้านซานต้า รับ " + GO_SALARY);
     }
     p.pos = pos;
   }
@@ -278,11 +278,11 @@
     say(s, p.name + " ทอยได้ " + d[0] + " + " + d[1]);
     if (p.inJail) {
       s.again = false;
-      if (double) { p.inJail = false; say(s, p.name + " ทอยเบิ้ล ออกจากคุก"); return moveBy(s, p, sum, rng); }
+      if (double) { p.inJail = false; say(s, p.name + " ทอยเบิ้ล พ้นพายุหิมะ"); return moveBy(s, p, sum, rng); }
       p.jailTries += 1;
       if (p.jailTries < 3) { s.phase = "end"; return; }
       p.inJail = false; s.pendingMove = sum;
-      charge(s, p.id, null, JAIL_FINE, "ค่าปรับออกจากคุก");
+      charge(s, p.id, null, JAIL_FINE, "ค่าปรับพ้นพายุหิมะ");
       return settle(s, rng);
     }
     s.doubles = double ? s.doubles + 1 : 0;
@@ -386,8 +386,8 @@
     const p = s.players[id], pos = action.pos;
     switch (action.type) {
       case "roll": roll(s, rng); break;
-      case "payJail": p.cash -= JAIL_FINE; p.inJail = false; say(s, p.name + " จ่ายค่าปรับออกจากคุก"); break;
-      case "useCard": p.jailCards -= 1; p.inJail = false; say(s, p.name + " ใช้บัตรอภัยโทษ"); break;
+      case "payJail": p.cash -= JAIL_FINE; p.inJail = false; say(s, p.name + " จ่ายค่าปรับพ้นพายุหิมะ"); break;
+      case "useCard": p.jailCards -= 1; p.inJail = false; say(s, p.name + " ใช้ผ้าห่มวิเศษ"); break;
       case "buy":
         p.cash -= BOARD[p.pos].price; s.owner[p.pos] = id;
         say(s, p.name + " ซื้อ " + BOARD[p.pos].name); afterMove(s); break;
@@ -411,7 +411,7 @@
         p.cash -= GROUPS[BOARD[pos].group].cost;
         s.houses[pos] = lv + 1;
         if (lv === 4) { s.hotelBank -= 1; s.houseBank += 4; } else s.houseBank -= 1;
-        say(s, p.name + " สร้าง" + (lv === 4 ? "โรงแรม" : "บ้าน") + "ที่ " + BOARD[pos].name); break;
+        say(s, p.name + " สร้าง" + (lv === 4 ? "ปราสาทน้ำแข็ง" : "บ้านขนมปังขิง") + "ที่ " + BOARD[pos].name); break;
       }
       case "sell": sellBuilding(s, id, pos); settle(s, rng); break;
       case "mortgage":
