@@ -508,6 +508,7 @@
     }
     // ขายและจำนองหมดแล้วยังไม่พอจ่าย = ล้มละลายทันที
     while (s.phase === "debt" && raisable(s, s.debts[0].from) < s.debts[0].amount) bankrupt(s, s.debts[0].from, rng);
+    if (s.phase === "end" && !canBuild(s, s.turn, s.players[s.turn].pos)) nextTurn(s);
     s.version += 1;
     return { ok: true, state: s };
   }
