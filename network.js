@@ -3,7 +3,7 @@
   "use strict";
 
   const PREFIX = "muangmk3d-", MAX_SEATS = 6;
-  const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, ANIM_MS = 4000, RETRY_MS = 3000, MAX_RETRY = 30;
+  const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, ANIM_MS = 4000, FALL_MS = 7000, RETRY_MS = 3000, MAX_RETRY = 30;
   const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
   const randomText = (n) =>
@@ -65,15 +65,16 @@
       const id = game ? Game.actor(game) : null;
       if (!turnLimit || id === null || seats[id].bot) { deadline = 0; clockKey = ""; return; }
       const next = [id, game.phase, game.rollSeq, game.auction?.bid, game.auction?.bidders.length].join(":");
-      if (next !== clockKey) { clockKey = next; deadline = Date.now() + turnLimit * 1000 + ANIM_MS; }
+      if (next !== clockKey) { clockKey = next; deadline = Date.now() + turnLimit * 1000 + ANIM_MS + fallTime(); }
       clockTimer = setTimeout(() => act(id, Game.timeoutAction(game)), Math.max(BOT_MS, deadline - Date.now()));
     }
+    const fallTime = () => (game.events || []).filter((e) => e.kind === "bankrupt").length * FALL_MS;
     function scheduleBot() {
       clearTimeout(botTimer);
       if (!game) return;
       const id = Game.actor(game);
       if (id === null || !seats[id].bot) return;
-      botTimer = setTimeout(() => act(id, Game.botAction(game)), BOT_MS);
+      botTimer = setTimeout(() => act(id, Game.botAction(game)), BOT_MS + fallTime());
     }
     function act(id, action) {
       const result = Game.apply(game, id, action);

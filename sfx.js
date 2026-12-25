@@ -15,6 +15,7 @@
     win: [[523, 0, 0.15], [659, 0.15, 0.15], [784, 0.3, 0.15], [1046, 0.45, 0.5]],
   };
   SOUNDS.bankrupt = SOUNDS.jail;
+  SOUNDS.coins = Array.from({ length: 14 }, (_, i) => [1900 + ((i * 7) % 5) * 260, 0.35 + i * 0.09, 0.09, "triangle", 0.5]);
 
   const NOTE = {
     F2: 87, G2: 98, A2: 110, C3: 131, D3: 147, E3: 165,

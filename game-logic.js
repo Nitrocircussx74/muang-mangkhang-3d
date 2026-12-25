@@ -214,7 +214,7 @@
 
   // ---------- ตัวเปลี่ยน state (ทำบนสำเนาเท่านั้น) ----------
   const say = (s, msg) => { s.log = [...s.log, msg].slice(-80); };
-  const announce = (s, kind, text) => { s.events.push({ kind, text }); };
+  const announce = (s, kind, text, detail = {}) => { s.events.push({ kind, text, ...detail }); };
   const afterMove = (s) => {
     const p = s.players[s.turn];
     s.phase = s.again && !p.inJail && !p.bankrupt ? "roll" : "end";
@@ -393,8 +393,8 @@
   }
 
   function bankrupt(s, id, rng) {
-    announce(s, "bankrupt", s.players[id].name + " ล้มละลาย");
-    const p = s.players[id], to = s.debts[0].to;
+    const p = s.players[id], { to, amount, reason } = s.debts[0];
+    announce(s, "bankrupt", p.name + " ล้มละลาย", { by: id, to, amount, reason, raised: raisable(s, id) });
     const heir = to === null ? null : s.players[to];
     owned(s, id).forEach((pos) => {
       const n = level(s, pos);

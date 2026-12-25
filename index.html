@@ -66,6 +66,7 @@
     <div id="turnGlow" hidden></div>
     <div id="yourTurn" class="glass" hidden>🔔 ถึงตาคุณแล้ว</div>
     <section id="reward" hidden></section>
+    <section id="fall" hidden></section>
     <section id="landed" class="glass" hidden></section>
     <div id="rollResult" class="glass" hidden></div>
   </div>
@@ -148,9 +149,17 @@
       const spun = news.length > 0 && !!gift && gift.seq !== giftSeq;
       giftSeq = gift?.seq ?? 0;
       $("actions").innerHTML = '<p class="watch">…</p>';
-      await scene.update(v.game);
-      if (spun) playSpin(v.game, gift, news);
-      else tell(news);
+      const falls = news.filter((e) => e.kind === "bankrupt");
+      if (falls.length) {
+        await scene.update(v.game, spun && !document.hidden ? () => playSpin(v.game, gift, []) : undefined);
+        const others = news.filter((e) => e.kind !== "bankrupt");
+        tell(others.filter((e) => e.kind !== "win"));
+        showFalls(v.game, falls, others.filter((e) => e.kind === "win"));
+      } else {
+        await scene.update(v.game);
+        if (spun) playSpin(v.game, gift, news);
+        else tell(news);
+      }
       if (ticket !== seen) return; // มีสถานะใหม่กว่าแล้ว
       busy = false;
       renderHud();
@@ -204,6 +213,41 @@
       clearTimeout(rewardTimer);
       rewardTimer = setTimeout(() => { $("reward").hidden = true; }, 4000);
     }
+    const FALL_POPUP_MS = 5000;
+    let falls = [], fallTimer = null;
+    /** ป้ายบอกสาเหตุล้มละลายทีละคน แล้วค่อยประกาศ after (ผู้ชนะ) */
+    function showFalls(g, events, after) {
+      const cards = events.map((e, i) => {
+        const mine = e.by === view.you, who = mine ? "คุณ" : esc(g.players[e.by].name) + " ";
+        const payee = e.to === null ? "ธนาคาร" : e.to === view.you ? "คุณ" : esc(g.players[e.to].name);
+        return {
+          mine, after: i === events.length - 1 ? after : [],
+          html: `<div class="glass fine"><span>💸</span><h2>${who}ล้มละลาย</h2>
+            <p>ต้องจ่าย ฿${e.amount.toLocaleString("th-TH")} ให้ ${payee}</p>
+            <ul><li>สาเหตุ: ${esc(e.reason)}</li>
+              <li>ขายและจำนองทุกอย่างแล้วหาได้แค่ ฿${e.raised.toLocaleString("th-TH")}</li>
+              <li>${e.to === null ? "ทรัพย์สินทั้งหมดคืนธนาคาร" : "ทรัพย์สินทั้งหมดตกเป็นของ " + payee}</li></ul>
+            <button id="fallOk" class="primary">รับทราบ</button></div>`,
+        };
+      });
+      falls = [...falls, ...cards];
+      if ($("fall").hidden) nextFall();
+    }
+    function nextFall() {
+      const card = falls[0];
+      $("fall").hidden = !card;
+      if (!card) return;
+      $("fall").innerHTML = card.html;
+      Sfx.play("bankrupt");
+      if (!card.mine) fallTimer = setTimeout(closeFall, FALL_POPUP_MS);
+    }
+    function closeFall() {
+      clearTimeout(fallTimer);
+      const [closed, ...rest] = falls;
+      falls = rest;
+      nextFall();
+      tell(closed.after);
+    }
     function giftBoxes(title, lit, extra) {
       $("gift").innerHTML = `<b>${title}</b><ul>${Game.GIFTS.map((g, i) => `<li class="${g.pay ? "fine" : "prize"} ${i === lit ? "lit" : ""}"><span>${g.icon}</span>${g.label}</li>`).join("")}</ul>${extra}`;
       $("gift").hidden = false;
@@ -213,22 +257,26 @@
       const run = ++spinRun, steps = Game.GIFTS.length * 2 + gift.index;
       const title = "🎁 " + esc(g.players[gift.by].name) + " กำลังเปิดของขวัญ";
       spinning = true;
-      const step = (i) => {
-        if (run !== spinRun) return;
-        giftBoxes(title, i % Game.GIFTS.length, "");
-        Sfx.play("hop");
-        if (i < steps) return setTimeout(() => step(i + 1), 60 + 240 * (i / steps) ** 3);
-        const won = Game.GIFTS[gift.index];
-        giftBoxes(title, gift.index, `<p class="${won.pay ? "fine" : "prize"}">${won.label}</p>`);
-        tell(news);
-        showReward(gift);
-        setTimeout(() => {
-          if (run !== spinRun) return;
-          spinning = false;
-          if (!busy) renderGift(view.game);
-        }, 1800);
-      };
-      step(0);
+      return new Promise((done) => {
+        const step = (i) => {
+          if (run !== spinRun) return done();
+          giftBoxes(title, i % Game.GIFTS.length, "");
+          Sfx.play("hop");
+          if (i < steps) return setTimeout(() => step(i + 1), 60 + 240 * (i / steps) ** 3);
+          const won = Game.GIFTS[gift.index];
+          giftBoxes(title, gift.index, `<p class="${won.pay ? "fine" : "prize"}">${won.label}</p>`);
+          tell(news);
+          if (!g.players[gift.by].bankrupt) showReward(gift);
+          setTimeout(() => {
+            done();
+            if (run !== spinRun) return;
+            spinning = false;
+            if (g.players[gift.by].bankrupt) $("gift").hidden = true;
+            if (!busy) renderGift(view.game);
+          }, 1800);
+        };
+        step(0);
+      });
     }
     function renderGift(g) {
       if (spinning) return;
@@ -392,6 +440,7 @@
       $("log").innerHTML = g.log.slice(-30).reverse().map((m) => `<li>${esc(m)}</li>`).join("");
     }
 
+    window.addEventListener("money-fall", () => Sfx.play("coins"));
     window.addEventListener("token-hop", () => Sfx.play("hop"));
     window.addEventListener("landed", ({ detail: pos }) => {
       const g = view.game, t = Game.boardOf(g)[pos], owner = g.owner[pos];
@@ -429,6 +478,7 @@
       else if (d.kick !== undefined) session.kick(Number(d.kick));
       else if (d.character !== undefined) session.pick(Number(d.character));
       else if (el.classList.contains("close")) { selected = null; scene.select(null); $("detail").hidden = true; }
+      else if (el.id === "fallOk") closeFall();
       else if (el.id === "rewardOk") $("reward").hidden = true;
       else if (el.id === "create") host(null);
       else if (el.id === "join") { const code = Net.cleanCode($("code").value); if (code) join(code); }

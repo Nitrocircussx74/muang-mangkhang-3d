@@ -119,14 +119,17 @@ nav { top: 10px; right: 10px; display: flex; gap: 6px; }
 
 #yourTurn { top: 120px; left: 50%; transform: translateX(-50%); padding: 14px 34px; font-size: 26px; font-weight: 700; white-space: nowrap; color: var(--gold); border: 2px solid var(--gold); box-shadow: 0 0 28px var(--gold); pointer-events: none; z-index: 6; }
 #hud > #yourTurn { pointer-events: none; }
-#reward { inset: 0; display: grid; place-items: center; background: #000b; z-index: 10; }
-#reward > div { width: min(460px, 92vw); padding: 30px 24px; text-align: center; border: 3px solid var(--gold); box-shadow: 0 0 50px var(--gold); background: rgb(var(--night)); }
-#reward span { display: block; font-size: 110px; line-height: 1.2; }
-#reward h2 { margin: 6px 0; font-size: 34px; color: var(--gold); }
-#reward p { margin: 6px 0 18px; font-size: 30px; font-weight: 700; color: #5be49b; }
-#reward button { font-size: 20px; padding: 12px 40px; }
-#reward > div.fine { border-color: #ff5a5a; box-shadow: 0 0 50px #ff3b3b; }
-#reward .fine h2, #reward .fine p { color: #ff8a8a; }
+#reward, #fall { inset: 0; display: grid; place-items: center; background: #000b; z-index: 10; }
+#reward > div, #fall > div { width: min(460px, 92vw); padding: 30px 24px; text-align: center; border: 3px solid var(--gold); box-shadow: 0 0 50px var(--gold); background: rgb(var(--night)); }
+#reward span, #fall span { display: block; font-size: 110px; line-height: 1.2; }
+#reward h2, #fall h2 { margin: 6px 0; font-size: 34px; color: var(--gold); }
+#reward p, #fall p { margin: 6px 0 18px; font-size: 30px; font-weight: 700; color: #5be49b; }
+#reward button, #fall button { font-size: 20px; padding: 12px 40px; }
+#reward > div.fine, #fall > div.fine { border-color: #ff5a5a; box-shadow: 0 0 50px #ff3b3b; }
+#reward .fine h2, #reward .fine p, #fall .fine h2, #fall .fine p { color: #ff8a8a; }
+#fall { z-index: 11; }
+#fall p { font-size: 26px; margin-bottom: 10px; }
+#fall ul { margin: 0 0 20px; padding: 0; list-style: none; font-size: 17px; line-height: 1.7; }
 
 .player.turn { border-width: 3px; background: color-mix(in srgb, var(--c) 34%, rgb(var(--night))); }
 .player .now { display: inline-block; margin-bottom: 5px; padding: 1px 10px; border-radius: 20px; font-style: normal; font-weight: 700; font-size: 12px; background: var(--c); color: #101a2e; }

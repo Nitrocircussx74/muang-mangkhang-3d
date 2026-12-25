@@ -599,6 +599,58 @@ function create(container, onPick) {
       window.dispatchEvent(new Event("token-hop"));
     }
   }
+  const COIN = new THREE.CylinderGeometry(0.1, 0.1, 0.03, 18), NOTE = new THREE.BoxGeometry(0.36, 0.012, 0.18);
+  const cash = {
+    coin: mat(GOLD, { emissive: GOLD, emissiveIntensity: 0.25 }),
+    notes: [0x5fbf7f, 0x6fa8dc, 0xd98cb3].map((color) => mat(color, { roughness: 0.8, metalness: 0 })),
+  };
+  function moneyRain(center) {
+    const group = new THREE.Group();
+    const pieces = Array.from({ length: 90 }, (_, i) => {
+      const coin = i % 5 < 2, item = new THREE.Mesh(coin ? COIN : NOTE, coin ? cash.coin : cash.notes[i % 3]);
+      const angle = Math.random() * Math.PI * 2, reach = 0.2 + Math.sqrt(Math.random()) * 0.75;
+      item.castShadow = true;
+      group.add(item);
+      return {
+        item, coin, delay: Math.random() * 0.45, height: 3 + Math.random() * 1.5, yaw: Math.random() * 6.3, spin: 4 + Math.random() * 6,
+        x: center.x + Math.cos(angle) * reach, z: center.z + Math.sin(angle) * reach,
+        floor: TOP + 0.02 + Math.random() * 0.22 * (1 - reach),
+      };
+    });
+    const fall = (p) => pieces.forEach((m) => {
+      const drop = Math.min(1, Math.max(0, (p - m.delay) / 0.35)), left = 1 - drop;
+      const bounce = Math.min(1, Math.max(0, (p - m.delay - 0.35) / 0.18));
+      m.item.visible = p >= m.delay;
+      m.item.position.set(
+        m.x + (m.coin ? 0 : Math.sin(drop * m.spin) * 0.3 * left),
+        m.floor + m.height * (1 - (m.coin ? drop * drop : drop)) + Math.sin(Math.PI * bounce) * (m.coin ? 0.35 : 0.05),
+        m.z);
+      m.item.rotation.set(left * m.spin * 2, m.yaw + drop * 2, left * m.spin);
+    });
+    return { group, fall };
+  }
+  async function goBroke(state, id) {
+    const token = tokens[id], center = spot(state, id, state.players[id].pos);
+    const k = Math.max(1, 1.1 / camera.aspect), rain = moneyRain(center);
+    followed = null;
+    turnRing.visible = marker.visible = false;
+    token.position.copy(center);
+    token.visible = true;
+    rain.fall(0);
+    scene.add(rain.group);
+    await moveCamera(new THREE.Vector3(0, 4.6 * k, 3.4 * k).add(center), center.clone().setY(0.5), 600);
+    window.dispatchEvent(new Event("money-fall"));
+    await tween(2700, (p) => {
+      rain.fall(p);
+      const tip = Math.min(1, Math.max(0, (p - 0.5) / 0.18)), sink = Math.max(0, (p - 0.74) / 0.26);
+      token.rotation.z = (tip * tip * Math.PI) / 2;
+      token.position.y = center.y + 0.12 * tip - sink * 0.8;
+      token.scale.setScalar(tokenScale * (1 - sink * 0.6));
+    });
+    token.visible = false;
+    await tween(500, () => {});
+    scene.remove(rain.group);
+  }
   function moveCamera(position, target, ms) {
     const from = camera.position.clone(), look = controls.target.clone();
     return tween(ms, (p) => {
@@ -710,14 +762,18 @@ function create(container, onPick) {
       turnRing.visible = false;
       for (const p of state.players) {
         const from = before.players[p.id].pos;
-        if (!p.bankrupt && from !== p.pos) await walk(state, p.id, from, p.pos);
+        if (from !== p.pos) await walk(state, p.id, from, p.pos);
       }
       if (rolled && follow && followed === null) await resetCamera(); // ทอยแล้วไม่ได้เดิน
     } else dice.forEach((d, i) => d.quaternion.copy(faceUp(state.dice[i], i)));
     const moved = followed !== null;
+    const fallen = CALM || document.hidden ? [] : state.players.filter((p) => p.bankrupt && !before.players[p.id].bankrupt);
+    const back = [camera.position.clone(), controls.target.clone()];
+    for (const p of fallen) await goBroke(state, p.id);
     settle(state, true);
     followed = null;
-    if (moved && follow) await resetCamera();
+    if ((moved || fallen.length) && follow) await resetCamera();
+    else if (fallen.length) await moveCamera(back[0], back[1], 450);
   }
 
   // ---------- บรรยากาศ ----------
@@ -790,10 +846,10 @@ function create(container, onPick) {
       pickRing.visible = pos !== null;
       if (pos !== null) pickRing.position.set(place(pos).x, TOP + 0.03, place(pos).z);
     },
-    /** คืน promise ที่จบเมื่อฉากแสดงถึง state นี้แล้ว */
-    update(state) {
+    /** คืน promise ที่จบเมื่อฉากแสดงถึง state นี้แล้ว · lead คือสิ่งที่ต้องแสดงจบก่อนเริ่มฉาก */
+    update(state, lead) {
       pending += 1;
-      queue = queue.then(() => play(state)).catch((e) => console.error("ฉาก 3D ผิดพลาด", e)).then(() => { pending -= 1; });
+      queue = queue.then(lead).then(() => play(state)).catch((e) => console.error("ฉาก 3D ผิดพลาด", e)).then(() => { pending -= 1; });
       return queue;
     },
   };

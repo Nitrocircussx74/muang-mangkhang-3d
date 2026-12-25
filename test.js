@@ -7,6 +7,7 @@ function seeded(seed) {
 }
 const dice = (...faces) => () => (faces.shift() - 1) / 6 + 0.01;
 const fresh = () => Game.createGame(["a", "b", "c"], {}, seeded(1));
+const passed = (g) => g.turn === 1 && g.phase === "roll";
 
 // กดข้ามเฟส / ไม่ใช่ตาตัวเอง
 let s = fresh();
@@ -24,7 +25,7 @@ assert.strictEqual(s.players[0].cash, 1430);
 s = fresh();
 s.doubles = 2;
 s = Game.apply(s, 0, { type: "roll" }, dice(2, 2)).state;
-assert(s.players[0].inJail && s.phase === "end");
+assert(s.players[0].inJail && passed(s));
 
 // เงินไม่พอ: ไม่ติดลบ และล้มละลายได้เมื่อหาเงินไม่พอจริง
 s = fresh();
@@ -40,7 +41,7 @@ s = Game.apply(s, 0, { type: "roll" }, dice(1, 3)).state;
 assert(s.phase === "debt" && !s.players[0].bankrupt);
 assert.deepStrictEqual(Game.timeoutAction(s), { type: "mortgage", pos: 39 });
 s = Game.apply(s, 0, { type: "mortgage", pos: 39 }).state;
-assert(s.phase === "end" && s.players[0].cash === 10);
+assert(passed(s) && s.players[0].cash === 10);
 
 // ประมูล
 s = Game.apply(fresh(), 0, { type: "roll" }, dice(1, 2)).state;
@@ -59,6 +60,8 @@ assert(s.turn === 1 && s.phase === "roll"); // ซื้อแล้วจบต
 s.turn = 0; s.phase = "end"; s.landed = true;
 s = Game.apply(s, 0, { type: "build", pos: 3 }).state;
 assert.strictEqual(s.houses[3], 1);
+assert(passed(s)); // สร้างแล้วจบตาเอง
+Object.assign(s, { turn: 0, phase: "end", landed: true });
 assert(!Game.can(s, 0, { type: "build", pos: 1 })); // สร้างได้แค่ช่องที่ยืน
 s.owner[1] = 1; s.houses[1] = 3;
 assert(!Game.can(s, 0, { type: "build", pos: 1 }));
@@ -117,7 +120,7 @@ s = Game.apply(s, 0, { type: "roll" }, dice(1, 2)).state;
 assert.deepStrictEqual(kinds(s), ["pay"]);
 assert(s.events[0].text.includes("x2"));
 s = Game.apply(s, 0, { type: "skip" }).state;
-s = Game.apply(s, 0, { type: "endTurn" }).state;
+assert(passed(s));
 assert.deepStrictEqual(s.events, []);
 s = fresh(); s.players[0].pos = 12;
 s = Game.apply(s, 0, { type: "roll" }, dice(2, 3)).state; // ถุงเท้าซานต้า
@@ -135,7 +138,7 @@ Game.GIFTS.forEach((gift, i) => {
   assert.strictEqual(g.players[0].cash, 1500 + (gift.gain || 0) - (gift.pay || 0), gift.label);
   assert.strictEqual(g.players[0].jailCards, gift.jailCard ? 1 : 0);
   assert.deepStrictEqual(g.gift, { seq: 1, index: i, by: 0 });
-  assert.strictEqual(g.phase, "end");
+  assert(passed(g));
   assert(!Game.can(g, 0, { type: "spin" }));
 });
 s = Game.apply(fresh(), 0, { type: "roll" }, () => 0.99).state; // ไม่ใช่ช่องของขวัญ
@@ -197,10 +200,10 @@ assert(t.owner[3] === 0 && t.houses[3] === 2 && t.turn === 1 && t.offer === null
 assert.strictEqual(t.players[0].cash, 1500 - toll - price);
 assert.strictEqual(t.players[1].cash, 1500 + toll + price);
 t = Game.apply(s, 0, { type: "skip" }).state;
-assert(t.owner[3] === 1 && t.phase === "end" && t.offer === null);
-assert.strictEqual(visit((g) => { g.houses[3] = 4; }).phase, "end"); // มีโรงแรม
-assert.strictEqual(visit((g) => { g.mortgaged[3] = true; }).phase, "end");
-assert.strictEqual(visit((g) => { g.players[0].cash = 100; }).phase, "end"); // เงินไม่พอซื้อ
+assert(t.owner[3] === 1 && passed(t) && t.offer === null);
+assert(passed(visit((g) => { g.houses[3] = 4; }))); // มีโรงแรม
+assert(passed(visit((g) => { g.mortgaged[3] = true; })));
+assert(passed(visit((g) => { g.players[0].cash = 100; }))); // เงินไม่พอซื้อ
 s = visit((g) => { g.players[0].cash = 0; g.owner[39] = 0; }); // ติดหนี้ก่อน จ่ายครบแล้วค่อยถาม
 assert.strictEqual(s.phase, "debt");
 s = Game.apply(s, 0, { type: "mortgage", pos: 39 }).state;
@@ -223,6 +226,20 @@ assert(s.players[0].inJail && s.players[0].pos === 7);
 s = village(); s.owner[1] = 1; s.owner[3] = 1;
 assert.strictEqual(Game.rent(s, 1, 3), board[1].rents[0] * 2);
 assert(!Game.can(s, 0, { type: "mortgage", pos: 39 }));
+
+// ล้มละลาย: บอกว่าใครต้องจ่ายใคร เท่าไร ค่าอะไร และหาได้สูงสุดเท่าไร
+const fall = (g) => g.events.find((e) => e.kind === "bankrupt");
+s = visit((g) => { g.players[0].cash = 5; g.owner[1] = 0; g.owner[3] = 1; g.houses[3] = 4; });
+assert.deepStrictEqual({ ...fall(s), text: "" },
+  { kind: "bankrupt", text: "", by: 0, to: 1, amount: Game.BOARD[3].rents[4], raised: 5 + Game.BOARD[1].price / 2, reason: fall(s).reason });
+assert(fall(s).reason.includes(Game.BOARD[3].name));
+assert(s.owner[1] === 1 && s.players[0].bankrupt && passed(s));
+s = fresh(); s.players[0].cash = 10;
+s = Game.apply(s, 0, { type: "roll" }, dice(1, 3)).state;
+assert(fall(s).to === null && fall(s).amount === 200 && fall(s).raised === 10 && fall(s).reason);
+s = Game.createGame(["a", "b"], {}, seeded(1)); s.players[0].cash = 10;
+s = Game.apply(s, 0, { type: "roll" }, dice(1, 3)).state;
+assert.deepStrictEqual(kinds(s).slice(-2), ["bankrupt", "win"]);
 
 // บอทเล่นกันเอง + กดมั่ว: เกมต้องไม่ค้าง เงินไม่ติดลบ บ้านไม่หาย
 let finished = 0;
