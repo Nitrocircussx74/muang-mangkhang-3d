@@ -74,6 +74,8 @@
 
   <aside id="talk" hidden>
     <button id="chatToggle" class="glass" aria-expanded="false">💬 แชต<b id="unread" hidden></b></button>
+    <button id="mic" class="glass" aria-pressed="false">🎤 เปิดไมค์</button>
+    <small id="micHint" class="glass" role="status" hidden></small>
   </aside>
   <section id="chat" class="glass" hidden>
     <header><b>💬 แชต</b><button id="chatClose" aria-label="ปิดแชต">✕</button></header>
@@ -87,6 +89,7 @@
     integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
   <script src="game-logic.js"></script>
   <script src="sfx.js"></script>
+  <script src="voice.js"></script>
   <script src="network.js"></script>
   <script type="module" src="scene3d.js"></script>
   <script type="module">
@@ -134,14 +137,14 @@
       session?.close();
       show("room");
       $("roomCode").textContent = code || "กำลังสร้าง…";
-      session = Net.createHost({ code, name: myName(), onStatus: status, onChat, onView: (v) => { setUrl(v.code); onView(v); } });
+      session = Net.createHost({ code, name: myName(), onStatus: status, onChat, onVoice, onView: (v) => { setUrl(v.code); onView(v); } });
     }
     function join(code) {
       session?.close();
       setUrl(code);
       show("room");
       $("roomCode").textContent = code;
-      session = Net.joinRoom({ code, name: myName(), onStatus: status, onChat, onView });
+      session = Net.joinRoom({ code, name: myName(), onStatus: status, onChat, onVoice, onView });
     }
 
     // ---------- แชต ----------
@@ -185,11 +188,59 @@
       $("chatHint").textContent = sent ? "" : "ส่งไม่ได้ อาจส่งถี่เกินไปหรือหลุดจากห้อง รอสักครู่แล้วลองใหม่";
       return sent;
     }
+
+    const MIC_ERRORS = {
+      NotAllowedError: "ยังไม่ได้อนุญาตไมค์ กดไอคอนข้างที่อยู่เว็บเพื่ออนุญาต แล้วลองใหม่",
+      NotFoundError: "ไม่พบไมค์ในเครื่องนี้",
+      NotReadableError: "ไมค์ถูกแอปอื่นใช้อยู่ ปิดแอปนั้นแล้วลองใหม่",
+    };
+    const UNDUCK_MS = 1200, HINT_MS = 6000;
+    let voice = { mics: [], talking: [], muted: [] }, micOn = false, unduck = null, hintTimer = null;
+    function onVoice(next) {
+      voice = next;
+      const audible = voice.talking.some((on, i) => on && !voice.muted[i]);
+      clearTimeout(unduck);
+      if (audible) Sfx.duck(true); else unduck = setTimeout(() => Sfx.duck(false), UNDUCK_MS);
+      paintTalk();
+    }
+    function micHint(text) {
+      clearTimeout(hintTimer);
+      $("micHint").textContent = text;
+      $("micHint").hidden = !text;
+      if (text) hintTimer = setTimeout(() => micHint(""), HINT_MS);
+    }
+    async function toggleMic() {
+      $("mic").disabled = true;
+      try {
+        await session.mic(!micOn);
+        micOn = !micOn;
+        micHint("");
+      } catch (e) {
+        console.warn("เปิดไมค์ไม่ได้", e);
+        micHint(MIC_ERRORS[e.name] ?? "เปิดไมค์ไม่ได้ในเบราว์เซอร์นี้");
+      }
+      $("mic").disabled = false;
+      $("mic").setAttribute("aria-pressed", micOn);
+      $("mic").textContent = micOn ? "🎤 ไมค์เปิดอยู่" : "🎤 เปิดไมค์";
+    }
+    function paintVoice(el, seat) {
+      el.classList.toggle("talking", !!voice.talking[seat]);
+      const old = el.querySelector(".voice");
+      if (!voice.mics[seat]) return old?.remove();
+      const mine = seat === view?.you, muted = !!voice.muted[seat];
+      const tag = old ?? Object.assign(document.createElement("button"), { className: "voice" });
+      tag.disabled = mine;
+      tag.dataset.mute = seat;
+      tag.textContent = mine ? "🎤" : muted ? "🔇" : "🎤 🔊";
+      tag.title = mine ? "ไมค์ของคุณเปิดอยู่" : muted ? "กดเพื่อฟังคนนี้" : "กดเพื่อปิดเสียงคนนี้";
+      if (!old) el.querySelector("header, b").append(tag);
+    }
     /** แต่งรายชื่อที่วาดไว้แล้ว จะได้ไม่ต้องรอฉาก 3D เล่นจบ */
     function paintTalk() {
       $("unread").hidden = !unread;
       $("unread").textContent = unread > 9 ? "9+" : unread;
       document.querySelectorAll("[data-seat]").forEach((el) => {
+        paintVoice(el, Number(el.dataset.seat));
         el.querySelector(".bubble")?.remove();
         const m = bubbles[el.dataset.seat];
         if (!m) return;
@@ -600,6 +651,8 @@
       else if (d.kick !== undefined) session.kick(Number(d.kick));
       else if (d.character !== undefined) session.pick(Number(d.character));
       else if (el.classList.contains("close")) { selected = null; scene.select(null); $("detail").hidden = true; }
+      else if (d.mute) session.mute(Number(d.mute), !voice.muted[d.mute]);
+      else if (el.id === "mic") toggleMic();
       else if (d.quick) sendChat(d.quick);
       else if (el.id === "chatToggle") openChat($("chat").hidden);
       else if (el.id === "chatClose") openChat(false);

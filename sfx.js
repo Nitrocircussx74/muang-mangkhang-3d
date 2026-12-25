@@ -34,7 +34,8 @@
   ];
   const BEAT = 0.25;
 
-  let ctx = null, timer = null, band = null;
+  const DUCKED = 0.25;
+  let ctx = null, timer = null, band = null, musicLevel = 1;
   const read = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch (e) { return fallback; } };
   const write = (key, value) => { try { localStorage.setItem(key, value); } catch (e) { console.warn("จำค่าเสียงไม่ได้", e); } };
   const state = { sound: read("mm_sound", "1") === "1", music: read("mm_music", "1") === "1" };
@@ -64,6 +65,7 @@
     const wanted = state.music && ctx;
     if (wanted && !timer) {
       band = ctx.createGain();
+      band.gain.value = musicLevel;
       band.connect(ctx.destination);
       loop();
       timer = setInterval(loop, BARS.length * 8 * BEAT * 1000);
@@ -89,10 +91,18 @@
         if (band) { // หรี่เพลงให้กระดิ่งเด่น
           band.gain.cancelScheduledValues(ctx.currentTime);
           band.gain.setValueAtTime(0.2, ctx.currentTime);
-          band.gain.linearRampToValueAtTime(1, ctx.currentTime + 1.8);
+          band.gain.linearRampToValueAtTime(musicLevel, ctx.currentTime + 1.8);
         }
       }
       (SOUNDS[name] || []).forEach((args) => tone(...args));
+    },
+    duck(on) {
+      const next = on ? DUCKED : 1;
+      if (next === musicLevel) return;
+      musicLevel = next;
+      if (!band) return;
+      band.gain.cancelScheduledValues(ctx.currentTime);
+      band.gain.setTargetAtTime(musicLevel, ctx.currentTime, on ? 0.08 : 0.5);
     },
     toggle(key) {
       state[key] = !state[key];

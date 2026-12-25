@@ -35,7 +35,7 @@
   const isHostTab = (code) => !!store.get("sessionStorage", "mm3_ishost_" + code);
 
   // ---------- Host ----------
-  function createHost({ code, name, onView, onStatus, onChat }) {
+  function createHost({ code, name, onView, onStatus, onChat, onVoice }) {
     const resumed = !!code;
     const roomCode = code || randomText(6);
     const key = "mm3_host_" + roomCode;
@@ -50,6 +50,9 @@
     const links = new Map(); // conn -> { token, seen }
     let peer = null, botTimer = null, retries = 0, closed = false;
     let chat = [];
+    const mics = new Set(), calls = new Map();
+    let talking = new Set(), hostMic = null, stopHearing = null, voiceSent = "";
+    const mixer = Voice.createMixer((now) => { talking = now; syncVoice(); });
     const limiters = new Map(); // token -> ตัวจำกัดความถี่แชต
 
     const seatOf = (token) => seats.findIndex((s) => s.token === token);
@@ -63,6 +66,67 @@
     function send(conn, msg) {
       if (conn.open) conn.send(msg);
     }
+    const voiceView = (you) => ({
+      mics: seats.map((s) => mics.has(s.token)),
+      talking: seats.map((s) => mics.has(s.token) && talking.has(s.token)),
+      muted: seats.map((s) => mixer.isMuted(seats[you].token, s.token)),
+    });
+    function syncVoice() {
+      links.forEach((link, conn) => {
+        const i = seatOf(link.token);
+        if (i < 0) return;
+        const voice = voiceView(i), text = JSON.stringify(voice);
+        if (text === link.voice) return;
+        link.voice = text;
+        send(conn, { t: "voice", voice });
+      });
+      const voice = voiceView(0), text = JSON.stringify(voice);
+      if (text === voiceSent) return;
+      voiceSent = text;
+      onVoice(voice);
+    }
+    function setMic(token, on) {
+      if (on) mics.add(token); else mics.delete(token);
+      if (on && !stopHearing) stopHearing = Voice.listen(mixer.addEar(seats[0].token));
+      syncVoice();
+    }
+    async function hostMicrophone(on) {
+      if (on === !!hostMic) return;
+      if (on) {
+        const stream = await Voice.openMic();
+        if (closed) return Voice.closeMic(stream);
+        hostMic = stream;
+        mixer.addVoice(seats[0].token, stream);
+      } else {
+        mixer.removeVoice(seats[0].token);
+        Voice.closeMic(hostMic);
+        hostMic = null;
+      }
+      setMic(seats[0].token, on);
+    }
+    function hangUp(token) {
+      const call = calls.get(token);
+      calls.delete(token);
+      mixer.removeVoice(token);
+      mixer.removeEar(token);
+      call?.close();
+    }
+    function onCall(call) {
+      const token = [...links].find(([conn]) => conn.peer === call.peer)?.[1].token;
+      if (!token) return call.close();
+      hangUp(token);
+      calls.set(token, call);
+      call.on("stream", (stream) => { if (calls.get(token) === call) mixer.addVoice(token, stream); });
+      call.on("close", () => { if (calls.get(token) === call) hangUp(token); });
+      call.on("error", (err) => console.warn("สายเสียงผิดพลาด", err));
+      call.answer(mixer.addEar(token));
+    }
+    function mute(i, target, on) {
+      if (!seats[i] || !seats[target] || i === target) return;
+      mixer.mute(seats[i].token, seats[target].token, !!on);
+      syncVoice();
+    }
+
     function sync() {
       armClock();
       store.set("localStorage", key, { seats, game, maxRounds, turnLimit });
@@ -71,6 +135,7 @@
         if (i >= 0) send(conn, { t: "view", view: view(i) });
       });
       onView(view(0));
+      syncVoice();
       scheduleBot();
     }
     // นับใหม่เฉพาะเมื่อถึงการตัดสินใจใหม่ การสร้างหรือจำนองระหว่างนั้นไม่ต่อเวลา
@@ -154,6 +219,8 @@
       links.forEach((link, other) => {
         if (other !== conn && link.token === seats[i].token) { links.delete(other); other.close(); }
       });
+      mics.delete(seats[i].token);
+      hangUp(seats[i].token);
       links.set(conn, { token: seats[i].token, seen: Date.now() });
       seats[i].connected = true;
       seats[i].bot = false;
@@ -166,6 +233,8 @@
       const link = links.get(conn);
       if (!link) return;
       links.delete(conn);
+      mics.delete(link.token);
+      hangUp(link.token);
       const i = seatOf(link.token);
       if (i > 0) { seats[i].connected = false; sync(); }
     }
@@ -181,6 +250,8 @@
       if (msg.t === "pick" && i >= 0) return choose(i, msg.character);
       if (msg.t === "rename" && i >= 0) return rename(i, msg.name);
       if (msg.t === "chat" && i >= 0) return talk(i, msg.text);
+      if (msg.t === "mic" && i >= 0) return setMic(link.token, !!msg.on);
+      if (msg.t === "mute" && i >= 0) return mute(i, msg.seat, msg.on);
       // v ต้องตรง กันคำสั่งซ้ำ/คำสั่งค้างจากภาพเก่า
       if (msg.t === "action" && game && i >= 0 && msg.v === game.version) act(i, msg.action);
     }
@@ -198,6 +269,7 @@
         conn.on("close", () => drop(conn));
         conn.on("error", () => drop(conn));
       });
+      peer.on("call", onCall);
       peer.on("disconnected", () => {
         onStatus("offline", "หลุดจากเซิร์ฟเวอร์จับคู่ กำลังต่อใหม่");
         setTimeout(() => { if (!closed && !peer.destroyed) peer.reconnect(); }, RETRY_MS);
@@ -226,6 +298,8 @@
       pick: (character) => choose(0, character),
       rename: (name) => rename(0, name),
       chat: (text) => talk(0, text),
+      mic: hostMicrophone,
+      mute: (seat, on) => mute(0, seat, on),
       start(rounds, limit, size) {
         if (game && game.phase !== "over") return;
         seats = seats.filter((s) => s.connected || s.bot);
@@ -242,15 +316,59 @@
       kick(i) { // เฉพาะในห้องรอ
         if (!game && i > 0 && seats[i] && !seats[i].connected) { seats.splice(i, 1); sync(); }
       },
-      close() { closed = true; clearInterval(watchdog); clearTimeout(botTimer); clearTimeout(clockTimer); if (peer) peer.destroy(); },
+      close() { closed = true; clearInterval(watchdog); clearTimeout(botTimer); clearTimeout(clockTimer); Voice.closeMic(hostMic); stopHearing?.(); mixer.close(); if (peer) peer.destroy(); },
     };
   }
 
   // ---------- ผู้ร่วมเล่น ----------
-  function joinRoom({ code, name, onView, onStatus, onChat }) {
+  function joinRoom({ code, name, onView, onStatus, onChat, onVoice }) {
     const key = "mm3_token_" + code;
     const allowChat = chatLimiter();
     let peer = null, conn = null, lastSeen = Date.now(), version = 0, closed = false, retryTimer = null;
+
+    let line = null, call = null, mic = null, stopHearing = null, voiceWanted = false, joined = false;
+
+    function endCall() {
+      const old = call;
+      call = null;
+      stopHearing?.();
+      stopHearing = null;
+      old?.close();
+    }
+    function callHostWhenVoiceNeeded() {
+      if (closed || call || !joined || !conn?.open || !(mic || voiceWanted)) return;
+      line ??= Voice.createLine();
+      const current = peer.call(PREFIX + code, line.stream);
+      if (!current) return;
+      call = current;
+      current.on("stream", (stream) => {
+        if (call !== current) return;
+        stopHearing?.();
+        stopHearing = Voice.listen(stream);
+      });
+      current.on("close", () => {
+        if (call !== current) return;
+        endCall();
+        setTimeout(callHostWhenVoiceNeeded, RETRY_MS);
+      });
+      current.on("error", (err) => console.warn("สายเสียงผิดพลาด", err));
+    }
+    async function microphone(on) {
+      if (on === !!mic) return;
+      if (on) {
+        const stream = await Voice.openMic();
+        if (closed) return Voice.closeMic(stream);
+        mic = stream;
+        line ??= Voice.createLine();
+        line.plug(stream);
+        callHostWhenVoiceNeeded();
+      } else {
+        line.unplug();
+        Voice.closeMic(mic);
+        mic = null;
+      }
+      if (conn?.open) conn.send({ t: "mic", on });
+    }
 
     function retry(text) {
       if (closed || retryTimer) return;
@@ -259,6 +377,8 @@
     }
     function connect() {
       const old = peer;
+      joined = false;
+      endCall();
       peer = null; // ให้ event close ของตัวเก่าไม่สั่งต่อใหม่ซ้อน
       if (old) old.destroy();
       const current = new Peer();
@@ -285,13 +405,23 @@
         store.set("sessionStorage", key, msg.token);
         store.set("localStorage", key, msg.token);
         onStatus("online", "เชื่อมต่อกับ Host แล้ว");
+        joined = true;
+        if (mic) conn.send({ t: "mic", on: true });
+        callHostWhenVoiceNeeded();
       } else if (msg.t === "view") {
         version = msg.view.game ? msg.view.game.version : 0;
         onView(msg.view);
+      } else if (msg.t === "voice") {
+        voiceWanted = msg.voice.mics.some(Boolean);
+        onVoice(msg.voice);
+        callHostWhenVoiceNeeded();
       } else if (msg.t === "chat") onChat(msg.items, !!msg.history);
       else if (msg.t === "reject") {
         closed = true;
         onStatus("error", msg.reason);
+        endCall();
+        Voice.closeMic(mic);
+        mic = null;
         peer.destroy();
       }
     }
@@ -308,13 +438,15 @@
     return {
       action(action) { if (conn && conn.open) conn.send({ t: "action", action, v: version }); },
       pick(character) { if (conn && conn.open) conn.send({ t: "pick", character }); },
+      mic: microphone,
+      mute(seat, on) { if (conn?.open) conn.send({ t: "mute", seat, on }); },
       chat(text) {
         if (!conn?.open || !cleanChat(text) || !allowChat()) return false;
         conn.send({ t: "chat", text: cleanChat(text) });
         return true;
       },
       rename(next) { if (conn && conn.open) conn.send({ t: "rename", name: next }); },
-      close() { closed = true; clearInterval(heartbeat); clearTimeout(retryTimer); if (peer) peer.destroy(); },
+      close() { closed = true; clearInterval(heartbeat); clearTimeout(retryTimer); endCall(); Voice.closeMic(mic); if (peer) peer.destroy(); },
     };
   }
 
