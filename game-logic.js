@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
 
-  const GO_SALARY = 200, LAP_BONUS = 100, MAX_SALARY = 600, START_CASH = 1500, JAIL_FINE = 50, HOTEL = 4;
+  const GO_SALARY = 200, LAP_BONUS = 100, MAX_SALARY = 600, START_CASH = 1500, JAIL_FINE = 50, HOTEL = 4, FOREST_BUDGET = 400;
 
   // ---------- กระดาน 40 ช่อง ----------
   const GROUPS = [
@@ -10,10 +10,11 @@
     { color: "#d5559b", cost: 100 }, { color: "#ef8c2f", cost: 100 },
     { color: "#d93a3a", cost: 150 }, { color: "#efd23c", cost: 150 },
     { color: "#2f9e5b", cost: 200 }, { color: "#2c4ea8", cost: 200 },
+    { color: "#5c3d99", cost: 150 },
   ];
   const round5 = (n) => Math.max(2, Math.round(n / 5) * 5);
-  const street = (name, group, price) => ({
-    type: "street", name, group, price,
+  const street = (name, group, price, extra) => ({
+    type: "street", name, group, price, ...extra,
     rents: [0.07, 0.4, 1.1, 2.8, 4.8].map((m) => round5(price * m)),
   });
   const station = (name) => ({ type: "station", name, price: 200 });
@@ -48,7 +49,22 @@
     tile("gotojail", "ติดพายุหิมะ"), street("ป่าสนคริสต์มาส", 6, 300), chance(), street("อุทยานมิสเซิลโท", 6, 320),
     tile("tax", "ค่าฟืนหน้าหนาว", { amount: 150 }), street("วังน้ำแข็ง", 7, 350), street("หอดาวเหนือ", 7, 400),
   ];
-  const BOARDS = { large: BOARD, small: SMALL };
+  const FORK = 12, EXIT = 28, FOREST_START = 32;
+  const FOREST = [
+    tile("go", "บ้านซานต้า"), street("ซอยคุกกี้", 0, 60), chance(), street("ตลาดโกโก้", 0, 80),
+    station("สถานีขั้วโลกเหนือ"), street("ลานน้ำแข็ง", 1, 100), fund(), street("สะพานเกล็ดหิมะ", 1, 120),
+    tile("jail", "พายุหิมะ / แวะผิง"), street("ถนนลูกกวาด", 2, 140), utility("โรงไฟประดับ"), street("สวนอมยิ้ม", 2, 160),
+    tile("fork", "ทางแยก", { paths: [FORK + 1, FOREST_START] }), street("ย่านเตาผิง", 3, 180), chance(), street("ตรอกขนมอบ", 3, 200),
+    tile("park", "พักจิบโกโก้"), street("ถนนหอระฆัง", 4, 220), fund(), street("ลานกระดิ่ง", 4, 240),
+    station("สถานีแสงเหนือ"), street("เนินเทียนไข", 5, 260), tile("tax", "ค่าฟืนหน้าหนาว", { amount: 150 }), street("ทุ่งดาวทอง", 5, 280),
+    tile("gotojail", "ติดพายุหิมะ"), street("ป่าสนคริสต์มาส", 6, 300), chance(), street("อุทยานมิสเซิลโท", 6, 320),
+    tile("exit", "ทางออกป่า"), street("วังน้ำแข็ง", 7, 350), tile("tax", "ค่าห่อของขวัญ", { amount: 100 }),
+    street("หอดาวเหนือ", 7, 400, { next: 0 }),
+    tile("wolf", "หมาป่าขวางทาง", { amount: 100 }), chance(), street("กระท่อมนายพราน", 8, 200),
+    tile("chest", "หีบสมบัติ", { gain: 150 }), tile("ice", "น้ำแข็งแตก", { slip: FORK }),
+    street("กระท่อมแม่มดหิมะ", 8, 220), tile("lost", "หลงในป่า", { next: EXIT }),
+  ];
+  const BOARDS = { large: BOARD, small: SMALL, forest: FOREST };
   const boardOf = (s) => BOARDS[s.size] || BOARD;
   const isDeed = (s, pos) => Number.isInteger(pos) && boardOf(s)[pos]?.price !== undefined;
   const groupTiles = (s, g) => boardOf(s).map((t, i) => (t.group === g ? i : -1)).filter((i) => i >= 0);
@@ -106,13 +122,13 @@
     const characters = assignCharacters(opts.characters || [], names.length);
     return {
       players: names.map((name, id) => ({
-        id, name, character: characters[id], cash: START_CASH, pos: 0, inJail: false, jailTries: 0, jailCards: 0, bankrupt: false, laps: 0,
+        id, name, character: characters[id], cash: START_CASH, pos: 0, inJail: false, jailTries: 0, jailCards: 0, bankrupt: false, laps: 0, skip: 0, shortcut: false,
       })),
       owner: {}, houses: {}, mortgaged: {}, houseBank: 32, hotelBank: 12,
       turn: 0, round: 1, maxRounds: opts.maxRounds || 0,
       phase: "roll", dice: [1, 1], rollSeq: 0, doubles: 0, again: false,
       debts: [], pendingMove: 0, auction: null, winner: null, version: 0, built: false, landed: false, events: [],
-      gift: null, offer: null, size: opts.size === "small" ? "small" : "large",
+      gift: null, offer: null, size: BOARDS[opts.size] ? opts.size : "large", steps: 0, walk: null,
       decks: { fund: shuffle(FUND.length, rng) },
       log: ["เริ่มเกม ตาของ " + names[0]],
     };
@@ -197,6 +213,7 @@
       case "spin": return s.phase === "gift";
       case "takeover": return s.phase === "takeover" && p.cash >= takeoverPrice(s, s.offer);
       case "skip": return s.phase === "takeover";
+      case "path": return s.phase === "fork" && boardOf(s)[p.pos].paths.includes(a.to);
       case "useCard": return s.phase === "roll" && p.inJail && p.jailCards > 0;
       case "buy": return s.phase === "buy" && p.cash >= boardOf(s)[p.pos].price;
       case "decline": return s.phase === "buy";
@@ -268,20 +285,36 @@
 
   const salaryFor = (laps) => Math.min(MAX_SALARY, GO_SALARY + LAP_BONUS * (laps || 0));
 
-  function moveTo(s, p, pos, passGo) {
-    if (passGo && pos < p.pos) {
-      const salary = salaryFor(p.laps);
-      p.cash += salary;
-      p.laps = (p.laps || 0) + 1;
-      const text = p.name + " ครบรอบที่ " + p.laps + " รับ ฿" + salary + " · รอบหน้ารับ ฿" + salaryFor(p.laps);
-      say(s, text);
-      announce(s, "gain", text);
-    }
-    p.pos = pos;
+  // ลัดป่ารับครึ่งเดียว ไม่งั้นคนเข้าป่าได้เงินครบรอบถี่จนชนะเกือบทุกเกม
+  const nextSalary = (p) => salaryFor(p.laps) / (p.shortcut ? 2 : 1);
+
+  function paySalary(s, p) {
+    const salary = nextSalary(p), via = p.shortcut ? " (ลัดป่า ได้ครึ่งเดียว)" : "";
+    p.cash += salary; p.shortcut = false;
+    p.laps = (p.laps || 0) + 1;
+    const text = p.name + " ครบรอบที่ " + p.laps + " รับ ฿" + salary + via + " · รอบหน้ารับ ฿" + salaryFor(p.laps);
+    say(s, text);
+    announce(s, "gain", text);
   }
-  function moveBy(s, p, steps, rng) {
-    moveTo(s, p, (p.pos + steps) % boardOf(s).length, true);
-    land(s, p, rng);
+
+  function moveBy(s, p, steps, rng, firstTo) {
+    const board = boardOf(s), path = [];
+    let to = firstTo, left = steps;
+    while (left > 0) {
+      if (board[p.pos].paths && to === undefined) break;
+      p.pos = to ?? board[p.pos].next ?? (p.pos + 1) % board.length;
+      to = undefined;
+      left -= 1;
+      path.push(p.pos);
+      if (board[p.pos].type === "wolf") p.shortcut = true;
+      if (p.pos === 0) paySalary(s, p);
+    }
+    s.steps = left;
+    s.walk = { seq: (s.walk?.seq || 0) + 1, by: p.id, path };
+    if (left > 0) {
+      s.phase = "fork";
+      say(s, p.name + " ถึงทางแยก เหลืออีก " + left + " ก้าว");
+    } else land(s, p, rng);
   }
 
   function land(s, p, rng) {
@@ -296,8 +329,22 @@
         charge(s, p.id, o, rent(s, p.pos, s.dice[0] + s.dice[1]), "ค่าเช่า " + t.name + (tollRate(s) > 1 ? " x" + tollRate(s) : ""));
         s.offer = p.pos;
       }
-    } else if (t.type === "tax") charge(s, p.id, null, t.amount, t.name);
+    } else if (t.type === "tax" || t.type === "wolf") charge(s, p.id, null, t.amount, t.name);
     else if (t.type === "gotojail") { goToJail(s, p); afterMove(s); }
+    else if (t.type === "chest") {
+      p.cash += t.gain;
+      const text = p.name + " เจอหีบสมบัติ รับ ฿" + t.gain;
+      say(s, text); announce(s, "gain", text);
+    } else if (t.type === "ice") {
+      p.pos = t.slip; p.shortcut = false;
+      const text = p.name + " ตกน้ำแข็งแตก ไหลกลับไปทางแยก";
+      say(s, text); announce(s, "slip", text);
+    } else if (t.type === "lost") {
+      p.skip = 1; s.again = false;
+      const text = p.name + " หลงในป่า หยุดพัก 1 ตา";
+      say(s, text); announce(s, "lost", text);
+      afterMove(s);
+    }
     else if (t.type === "chance") s.phase = "gift";
     else if (t.type === "fund") drawCard(s, p, rng);
     settle(s, rng);
@@ -319,7 +366,7 @@
     }
     if (c.jailCard) p.jailCards += 1;
     if (c.jail) { goToJail(s, p); afterMove(s); }
-    if (c.move !== undefined) { moveTo(s, p, c.move, true); land(s, p, rng); }
+    if (c.move !== undefined) { p.pos = c.move; paySalary(s, p); land(s, p, rng); }
   }
 
   function spin(s, p, rng) {
@@ -435,11 +482,18 @@
   }
 
   function nextTurn(s) {
-    let next = s.turn;
+    let next = s.turn, resting = false;
     do {
       next = (next + 1) % s.players.length;
       if (next === 0) s.round += 1;
-    } while (s.players[next].bankrupt);
+      const p = s.players[next];
+      resting = !p.bankrupt && p.skip > 0;
+      if (resting) {
+        p.skip -= 1;
+        const text = p.name + " ยังหลงในป่า ข้ามตานี้";
+        say(s, text); announce(s, "lost", text);
+      }
+    } while (s.players[next].bankrupt || resting);
     if (s.maxRounds && s.round > s.maxRounds) {
       const best = alive(s).reduce((a, b) => (netWorth(s, b.id) > netWorth(s, a.id) ? b : a));
       return declareWinner(s, best.id, " ด้วยทรัพย์สินรวมสูงสุดเมื่อครบ " + s.maxRounds + " รอบ");
@@ -457,6 +511,9 @@
     switch (action.type) {
       case "roll": roll(s, rng); break;
       case "spin": spin(s, p, rng); break;
+      case "path":
+        say(s, p.name + (action.to >= FOREST_START ? " เข้าป่า" : " ไปทางหมู่บ้าน"));
+        moveBy(s, p, s.steps, rng, action.to); break;
       case "takeover": {
         const at = s.offer, price = takeoverPrice(s, at), seller = s.players[s.owner[at]];
         p.cash -= price; seller.cash += price; s.owner[at] = id; s.offer = null;
@@ -527,6 +584,7 @@
     const pick = (...list) => list.find((a) => a && can(s, id, a));
     if (s.phase === "debt") return pick({ type: "bankrupt" }) || first("mortgage") || first("sell");
     if (s.phase === "gift") return { type: "spin" };
+    if (s.phase === "fork") return { type: "path", to: boardOf(s)[p.pos].paths[p.cash >= FOREST_BUDGET ? 1 : 0] };
     if (s.phase === "takeover") return p.cash - takeoverPrice(s, s.offer) >= 500 ? { type: "takeover" } : { type: "skip" };
     if (s.phase === "auction") {
       const price = boardOf(s)[s.auction.pos].price;
@@ -543,12 +601,13 @@
   /** สิ่งที่ Host กดแทนเมื่อหมดเวลา: เลือกทางที่ไม่ใช้เงินเพิ่ม */
   function timeoutAction(s) {
     if (s.phase === "debt") return botAction(s);
+    if (s.phase === "fork") return { type: "path", to: boardOf(s)[s.players[s.turn].pos].paths[0] };
     const type = { roll: "roll", gift: "spin", takeover: "skip", buy: "decline", auction: "pass", end: "endTurn" }[s.phase];
     return type ? { type } : null;
   }
 
   const Game = {
-    BOARD, boardOf, HOTEL, GROUPS, GIFTS, JAIL_FINE, salaryFor, assignCharacters, createGame, apply, can, actor, botAction, timeoutAction,
+    BOARD, boardOf, HOTEL, GROUPS, GIFTS, JAIL_FINE, salaryFor, nextSalary, assignCharacters, createGame, apply, can, actor, botAction, timeoutAction,
     rent, tollRate, owned, level, netWorth, raisable, redeemCost, takeoverPrice, isDeed,
   };
   if (typeof module !== "undefined") module.exports = Game;

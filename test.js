@@ -216,7 +216,7 @@ const village = () => Game.createGame(["a", "b"], { size: "small" }, seeded(1));
 const board = Game.boardOf(village());
 assert(board.length === 28 && Game.boardOf(fresh()).length === 40);
 assert.deepStrictEqual([0, 7, 14, 21].map((i) => board[i].type), ["go", "jail", "park", "gotojail"]);
-Game.GROUPS.forEach((_, g) => assert.strictEqual(board.filter((t) => t.group === g).length, 2, "สี " + g));
+Game.GROUPS.slice(0, 8).forEach((_, g) => assert.strictEqual(board.filter((t) => t.group === g).length, 2, "สี " + g));
 s = village(); s.players[0].pos = 26; s.owner[1] = 1;
 s = Game.apply(s, 0, { type: "roll" }, dice(1, 2)).state; // วนครบรอบ
 assert(s.players[0].pos === 1 && s.players[0].laps === 1);
@@ -264,15 +264,92 @@ assert(!Game.can(t, 0, { type: "redeem", pos: 3 }));
 s.players[0].cash = 38;
 assert(!Game.can(s, 0, { type: "redeem", pos: 3 }));
 
+// กระดานป่าสน: 32 ช่องรอบนอก + 7 ช่องในป่า
+const forest = (pos, set) => {
+  const g = Game.createGame(["a", "b", "c"], { size: "forest" }, seeded(1));
+  g.players[0].pos = pos; set?.(g);
+  return g;
+};
+const rollAt = (pos, faces, set) => Game.apply(forest(pos, set), 0, { type: "roll" }, dice(...faces)).state;
+const take = (g, to) => Game.apply(g, 0, { type: "path", to }).state;
+const pines = Game.boardOf(forest(0));
+assert.strictEqual(pines.length, 39);
+assert.deepStrictEqual([0, 8, 12, 16, 24, 28].map((i) => pines[i].type), ["go", "jail", "fork", "park", "gotojail", "exit"]);
+assert.deepStrictEqual([32, 35, 36, 38].map((i) => pines[i].type), ["wolf", "chest", "ice", "lost"]);
+Game.GROUPS.forEach((_, g) => assert.strictEqual(pines.filter((x) => x.group === g).length, 2, "สีป่า " + g));
+// เดินถึงทางแยกแล้วยังเหลือก้าว = ต้องเลือกก่อน
+s = rollAt(9, [2, 4]);
+assert(s.phase === "fork" && s.players[0].pos === 12 && s.steps === 3);
+assert.deepStrictEqual(s.walk, { seq: 1, by: 0, path: [10, 11, 12] });
+assert(!Game.can(s, 1, { type: "path", to: 13 }) && !Game.can(s, 0, { type: "path", to: 14 }) && !Game.can(s, 0, { type: "endTurn" }));
+assert.deepStrictEqual(Game.timeoutAction(s), { type: "path", to: 13 });
+t = take(s, 13);
+assert(t.players[0].pos === 15 && t.phase === "buy" && t.steps === 0);
+assert.deepStrictEqual(t.walk, { seq: 2, by: 0, path: [13, 14, 15] });
+t = take(s, 32);
+assert(t.players[0].pos === 34 && t.phase === "buy");
+// ตกทางแยกพอดี = จบตา แล้วเลือกตอนทอยครั้งหน้า
+s = rollAt(9, [1, 2]);
+assert(s.players[0].pos === 12 && passed(s));
+s = rollAt(12, [1, 2]);
+assert(s.phase === "fork" && s.steps === 3 && s.walk.path.length === 0);
+// บอทเข้าป่าเมื่อเงินพอรับความเสี่ยง
+assert.deepStrictEqual(Game.botAction(s), { type: "path", to: 32 });
+s.players[0].cash = 150;
+assert.deepStrictEqual(Game.botAction(s), { type: "path", to: 13 });
+// ออกจากป่าไม่ได้เงินเดือน และไม่ผ่านทางแยกซ้ำ
+s = rollAt(37, [1, 2]);
+assert(s.players[0].pos === 29 && s.players[0].laps === 0 && s.players[0].cash === 1500);
+assert.deepStrictEqual(s.walk.path, [38, 28, 29]);
+s = rollAt(30, [1, 2], (g) => { g.owner[1] = 0; });
+assert(s.players[0].pos === 1 && s.players[0].laps === 1 && s.players[0].cash === 1700);
+s = rollAt(30, [1, 1]);
+assert(s.players[0].pos === 0 && s.players[0].laps === 1);
+s = rollAt(25, [1, 2]);
+assert(s.players[0].pos === 28 && passed(s) && s.players[0].cash === 1500);
+// ลัดป่าแล้วรอบนั้นรับเงินครบรอบครึ่งเดียว รอบถัดไปกลับเป็นปกติ
+s = take(rollAt(12, [1, 2]), 32);
+assert(s.players[0].shortcut && Game.nextSalary(s.players[0]) === 100);
+s = rollAt(30, [1, 1], (g) => { g.players[0].shortcut = true; });
+assert(s.players[0].cash === 1600 && !s.players[0].shortcut && Game.nextSalary(s.players[0]) === 300);
+s = rollAt(33, [1, 2], (g) => { g.players[0].shortcut = true; }); // ไหลกลับทางแยก = ยังไม่ได้ลัด
+assert(!s.players[0].shortcut);
+// ช่องพิเศษในป่า
+s = take(rollAt(10, [1, 2]), 32); // หมาป่า
+assert(s.players[0].cash === 1400 && kinds(s).includes("pay") && passed(s));
+s = rollAt(32, [1, 2]); // หีบสมบัติ
+assert(s.players[0].cash === 1650 && kinds(s).includes("gain") && passed(s));
+s = rollAt(33, [1, 2]); // น้ำแข็งแตก ไหลกลับทางแยก
+assert(s.players[0].pos === 12 && kinds(s).includes("slip") && passed(s) && s.walk.path.at(-1) === 36);
+s = rollAt(35, [1, 2]); // หลงป่า หยุด 1 ตา
+assert(s.players[0].skip === 1 && kinds(s).includes("lost") && passed(s));
+s.turn = 2; s.phase = "end";
+s = Game.apply(s, 2, { type: "endTurn" }).state;
+assert(s.turn === 1 && s.round === 2 && s.players[0].skip === 0 && kinds(s).includes("lost"));
+s.turn = 2; s.phase = "end";
+assert.strictEqual(Game.apply(s, 2, { type: "endTurn" }).state.turn, 0);
+s = rollAt(36, [1, 1]); // ทอยเบิ้ลแล้วหลงป่า ไม่ได้ทอยต่อ
+assert(passed(s) && s.players[0].skip === 1);
+// ทอยเบิ้ลแล้วเจอทางแยก เลือกเสร็จยังได้ทอยต่อ
+s = take(rollAt(8, [3, 3]), 32);
+assert(s.players[0].pos === 33 && s.phase === "gift" && s.again);
+// ออกจากพายุรอบที่ 3 แล้วเจอทางแยก
+s = rollAt(8, [2, 3], (g) => { g.players[0].inJail = true; g.players[0].jailTries = 2; });
+assert(s.phase === "fork" && s.steps === 1 && s.players[0].cash === 1450);
+// ติดพายุส่งไปช่อง 8
+s = rollAt(21, [1, 2]);
+assert(s.players[0].inJail && s.players[0].pos === 8);
+
 // บอทเล่นกันเอง + กดมั่ว: เกมต้องไม่ค้าง เงินไม่ติดลบ บ้านไม่หาย
 let finished = 0;
 for (let seed = 1; seed <= 600; seed++) {
   const rng = seeded(seed);
   const names = ["a", "b", "c", "d", "e", "f"].slice(0, 2 + (seed % 5));
-  let g = Game.createGame(names, { maxRounds: seed % 2 ? 60 : 0, size: seed % 4 < 2 ? "large" : "small" }, rng);
+  let g = Game.createGame(names, { maxRounds: seed % 2 ? 60 : 0, size: ["large", "small", "forest"][seed % 3] }, rng);
   for (let step = 0; step < 6000 && g.phase !== "over"; step++) {
     const id = Game.actor(g);
     let action = Game.botAction(g);
+    if (g.phase === "fork" && rng() < 0.5) action = { type: "path", to: 13 };
     if (rng() < 0.3) { // สุ่ม action จัดการทรัพย์สิน
       const types = ["build", "sell", "mortgage", "redeem"];
       const random = { type: types[Math.floor(rng() * 4)], pos: Math.floor(rng() * Game.boardOf(g).length) };

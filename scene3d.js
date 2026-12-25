@@ -7,8 +7,9 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 const Game = window.Game;
 const COLORS = [0xff5a3c, 0x2f9bff, 0x21c07a, 0xb15cff, 0xffd23f, 0xff5fc0];
 const CORNER = 1.6, TOP = 0.24, FULL_HALF = CORNER + 4.5;
-let PER = 10, HALF = FULL_HALF; // จำนวนช่องต่อด้านและครึ่งความกว้างของกระดานที่ใช้อยู่
-const ICONS = { go: "🎅", station: "🚂", utility: "💡", chance: "🎁", fund: "🧦", tax: "🪵", jail: "🌨", park: "☕", gotojail: "🌪" };
+let PER = 10, HALF = FULL_HALF, OUTER = 40;
+const ICONS = { go: "🎅", station: "🚂", utility: "💡", chance: "🎁", fund: "🧦", tax: "🪵", jail: "🌨", park: "☕", gotojail: "🌪",
+  fork: "🪧", exit: "🏞", wolf: "🐺", chest: "💰", ice: "🧊", lost: "🌲" };
 const SNOW = 0xf6faff, GOLD = 0xf2c14e, RED = 0xc8283c, GREEN = 0x1f8a4c, COOKIE = 0xb5713a, WOOD = 0x6b4226, COAL = 0x1c1f2a;
 const BULBS = [0xff4a4a, 0x4dff8a, 0xffd35a, 0x6cc4ff];
 const TREE = { x: 0, z: -1.1, radius: 1.1, height: 2.5 };
@@ -19,6 +20,7 @@ const FONT = '"Noto Sans Thai", "Sukhumvit Set", system-ui, sans-serif';
 
 // ---------- ตำแหน่งช่อง ----------
 function place(i) {
+  if (i >= OUTER) return { x: i - OUTER - (PER - 2) / 2, z: 0, rot: 0, corner: false, lane: true };
   const side = Math.floor(i / PER), k = i % PER, d = HALF - CORNER / 2;
   const along = k === 0 ? d : HALF - CORNER - (k - 0.5);
   const [x, z] = [[along, d], [-d, along], [-along, -d], [d, -along]][side];
@@ -68,12 +70,12 @@ function snowDrip(ctx, w, y) {
   ctx.lineTo(w - 6, y - 20); ctx.lineTo(6, y - 20); ctx.fill();
 }
 const TEX_SCALE = 1.5; // วาดในพิกัด 256x416 แล้วขยายให้คม
-function tileTexture(t, corner) {
+function tileTexture(t, { corner, lane }) {
   const w = corner ? 416 : 256, h = 416;
   return canvasTexture(w * TEX_SCALE, h * TEX_SCALE, (ctx) => {
     ctx.scale(TEX_SCALE, TEX_SCALE);
     const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, "#ffffff"); bg.addColorStop(1, corner ? "#ffe9e4" : "#e3eefb");
+    bg.addColorStop(0, lane ? "#eefaf0" : "#ffffff"); bg.addColorStop(1, corner ? "#ffe9e4" : lane ? "#b9dfc4" : "#e3eefb");
     ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = "#b9d3ee";
     [[w - 34, 392, 18], [30, 388, 14]].forEach((f) => snowflake(ctx, ...f));
@@ -89,7 +91,7 @@ function tileTexture(t, corner) {
     ctx.fillStyle = "#101a2e";
     const lines = splitName(ctx, t.name, w - 26, 46);
     lines.forEach((line, i) => fitText(ctx, line, w / 2, 236 + (i - (lines.length - 1) / 2) * 56, w - 26, 46));
-    const value = t.price || t.amount;
+    const value = t.price || t.amount || t.gain;
     ctx.fillStyle = "#a3182a";
     if (value) fitText(ctx, "฿" + value, w / 2, 340, w - 60, 52, 800);
     if (t.type === "go") fitText(ctx, "ครบรอบรับ ฿200–600", w / 2, 340, w - 40, 40, 800);
@@ -323,6 +325,13 @@ function blink(strings, now) {
     m.material.color.setHex(BULBS[i % BULBS.length]).multiplyScalar(k);
   });
 }
+function pineTrees(spots, y) {
+  const trees = new THREE.InstancedMesh(sculpt([[cyl(0.1, 0.13, 0.4), WOOD, [0, 0.2, 0]], ...pineLayers(0.62, 1.5, 3)]), painted, spots.length);
+  spots.forEach(([x, z, k], i) => trees.setMatrixAt(i, new THREE.Matrix4().makeScale(k, k, k).setPosition(x, y, z)));
+  trees.castShadow = true;
+  trees.computeBoundingSphere();
+  return trees;
+}
 function christmasTree() {
   const g = new THREE.Group();
   g.position.set(TREE.x, 0.02, TREE.z);
@@ -388,10 +397,7 @@ function surroundings(scene) {
   ground.castShadow = false;
   const pines = [[-8.6, -7.4, 1.5], [-10.4, -4.2, 1.9], [-8.9, 0.6, 1.2], [-10.8, 3.8, 1.6], [-9, 7.6, 1.3], [8.7, -7.6, 1.6], [10.6, -3.6, 1.8],
     [8.9, 1.6, 1.2], [10.6, 5, 1.7], [9.2, 8.2, 1.2], [-5, -9.2, 1.7], [5.2, -9, 1.5]];
-  const forest = new THREE.InstancedMesh(sculpt([[cyl(0.1, 0.13, 0.4), WOOD, [0, 0.2, 0]], ...pineLayers(0.62, 1.5, 3)]), painted, pines.length);
-  pines.forEach(([x, z, k], i) => forest.setMatrixAt(i, new THREE.Matrix4().makeScale(k, k, k).setPosition(x, -0.26, z)));
-  forest.castShadow = true;
-  forest.computeBoundingSphere();
+  const forest = pineTrees(pines, -0.26);
   const drifts = mesh(sculpt([[-9.4, 5.6, 1.6], [9.6, -5.6, 1.8], [-7.6, -9.4, 1.9], [2.8, -9.4, 1.6], [9.8, 3.2, 1.3], [-9.9, -1.8, 1.5]]
     .map(([x, z, r]) => [ball(1), 0xa9c0ea, [x, -0.26, z], [0, 0, 0], [r, 0.4, r * 0.75]])), painted);
   const lamps = [[-7, -7], [7, -7], [-7, 7], [7, 7]];
@@ -475,30 +481,47 @@ function create(container, onPick) {
 
   // ต้นคริสต์มาสอยู่ครึ่งหลังของลาน ครึ่งหน้าเว้นไว้ให้ลูกเต๋า
   const tree = christmasTree(), snow = snowfall();
-  scene.add(tree.group, snow.points, mesh(sculpt([
+  const gifts = mesh(sculpt([
     ...gift(-1.45, -0.75, 0.5, RED, GOLD, 0.3), ...gift(1.4, -0.7, 0.46, GREEN, SNOW, -0.35), ...gift(-1.95, -1.35, 0.36, 0x3a7bd5, SNOW, -0.2),
     ...gift(1.95, -1.4, 0.42, GOLD, RED, 0.5), ...gift(-1.2, -2.05, 0.4, SNOW, RED, 0.6), ...gift(1.25, -2.1, 0.34, 0x8d4ad0, GOLD, 0.1),
-  ]), painted));
+  ]), painted);
+  const woods = pineTrees([
+    ...[-3.1, -2.6, -2, -1.35, 1.35, 2, 2.6, 3.1].map((x, i) => [x, -1.15 - (i % 2) * 0.35, 0.42 + (i % 3) * 0.07]),
+    ...[-3.15, -2.55, -1.95, 1.95, 2.55, 3.15].map((x, i) => [x, 1.2 + (i % 2) * 0.3, 0.27 + (i % 2) * 0.08]),
+  ], 0.02);
+  scene.add(tree.group, snow.points, gifts, woods);
 
   // ช่องและไฟขอบ สร้างใหม่เมื่อเปลี่ยนขนาดกระดาน
   const side = mat(0xe4eefb);
-  let board = null, tiles = [], rimLights = [];
+  const dice = [die("#cf1f35"), die("#12843f")];
+  dice.forEach((d, i) => { d.position.set(i ? 0.7 : -0.7, 0.4, 1.2); scene.add(d); });
+  const diceSpot = new THREE.Vector3(0, 0.4, 1.4), trunk = new THREE.Vector3(TREE.x, TREE.height * 0.35, TREE.z);
+  let board = null, tiles = [], rimLights = [], diceZ = 1.2;
   function buildBoard(next) {
     board = next;
-    PER = next.length / 4;
+    OUTER = next.find((t) => t.paths)?.paths[1] ?? next.length;
+    PER = OUTER / 4;
     HALF = CORNER + (PER - 1) / 2;
     tiles.forEach(({ tile, top }) => { scene.remove(tile); top.map.dispose(); });
     if (rimLights.length) scene.remove(...rimLights);
     const grow = (HALF * 2 + 0.5) / (FULL_HALF * 2 + 0.5);
     base.scale.set(grow, 1, grow);
     plate.scale.setScalar((HALF - CORNER) / (FULL_HALF - CORNER));
+    const lane = OUTER < next.length, back = lane ? -1.15 : 0;
     tree.group.scale.setScalar(HALF < FULL_HALF ? 0.75 : 1);
+    tree.group.position.z = TREE.z + back;
+    gifts.position.z = back;
+    woods.visible = lane;
+    diceZ = lane ? 1.75 : 1.2;
+    dice.forEach((d) => { d.position.z = diceZ; });
+    trunk.z = TREE.z + back;
+    diceSpot.z = diceZ + 0.2;
     const edge = HALF + 0.17, along = Array.from({ length: 24 }, (_, i) => -edge + (i * edge) / 12);
     rimLights = bulbs([[1, 0], [0, 1], [-1, 0], [0, -1]].flatMap(([c, d]) => along.map((a) => [a * c + edge * d, 0.05, a * d - edge * c])), 0.06);
     scene.add(...rimLights);
     tiles = next.map((t, i) => {
       const p = place(i);
-      const top = mat(0xffffff, { map: tileTexture(t, p.corner), roughness: 0.65, metalness: 0 });
+      const top = mat(0xffffff, { map: tileTexture(t, p), roughness: 0.65, metalness: 0 });
       const tile = mesh(new THREE.BoxGeometry(p.corner ? CORNER - 0.04 : 0.96, TOP, CORNER - 0.04),
         [side, side, top, side, side, side], p.x, TOP / 2, p.z);
       tile.rotation.y = p.rot;
@@ -523,8 +546,6 @@ function create(container, onPick) {
     return m;
   };
   const turnRing = ring(0xffd35a), pickRing = ring(0x7ee8ff);
-  const dice = [die("#cf1f35"), die("#12843f")];
-  dice.forEach((d, i) => { d.position.set(i ? 0.7 : -0.7, 0.4, 1.2); scene.add(d); });
 
   // ---------- แอนิเมชัน ----------
   const tweens = new Set();
@@ -587,17 +608,21 @@ function create(container, onPick) {
       token.scale.set(tokenScale + squash, tokenScale - squash, tokenScale + squash);
     });
   }
-  async function walk(state, id, from, to) {
-    const token = tokens[id], length = board.length, steps = (to - from + length) % length;
-    const jailed = state.players[id].inJail && board[to].type === "jail";
+  async function walk(state, id, from, path) {
+    const token = tokens[id], { pos: to, inJail } = state.players[id];
+    const last = path.at(-1) ?? from;
     followed = token;
-    if (jailed) return hop(token, spot(state, id, to), 800, 3);
-    const ms = steps > 14 ? 110 : 230;
-    for (let n = 1; n <= steps; n++) {
-      const pos = (from + n) % length;
-      await hop(token, spot(state, id, pos), ms, 0.55);
-      window.dispatchEvent(new Event("token-hop"));
-    }
+    const steps = async (list) => {
+      for (const pos of list) {
+        await hop(token, spot(state, id, pos), list.length > 14 ? 110 : 230, 0.55);
+        window.dispatchEvent(new Event("token-hop"));
+      }
+    };
+    await steps(path);
+    if (last === to) return;
+    if (inJail && board[to].type === "jail") return hop(token, spot(state, id, to), 800, 3);
+    if (board[last].slip === to) return hop(token, spot(state, id, to), 900, 0.15);
+    await steps(Array.from({ length: (to - last + OUTER) % OUTER }, (_, n) => (last + n + 1) % OUTER));
   }
   const COIN = new THREE.CylinderGeometry(0.1, 0.1, 0.03, 18), NOTE = new THREE.BoxGeometry(0.36, 0.012, 0.18);
   const cash = {
@@ -740,7 +765,7 @@ function create(container, onPick) {
   /** ซูมเข้าหาลูกเต๋ากลางจอ โชว์แต้มรวมครู่หนึ่ง แล้วคืนฉากเดิม */
   async function showRoll(values) {
     const back = [camera.position.clone(), controls.target.clone()];
-    const look = new THREE.Vector3(0, 0.6, 1.5), k = Math.max(1, 1.1 / camera.aspect);
+    const look = new THREE.Vector3(0, 0.6, diceZ + 0.3), k = Math.max(1, 1.1 / camera.aspect);
     moveCamera(new THREE.Vector3(0, 7.6 * k, 6.5 * k).add(look), look, 450);
     dice.forEach((d) => d.scale.setScalar(1.15));
     await rollDice(values);
@@ -752,7 +777,7 @@ function create(container, onPick) {
   }
   function rollDice(values) {
     return Promise.all(dice.map((d, i) => {
-      const end = new THREE.Vector3((i ? 0.8 : -0.8) + Math.random() * 0.3 - 0.15, 0.6, 1.3 + Math.random() * 0.4);
+      const end = new THREE.Vector3((i ? 0.8 : -0.8) + Math.random() * 0.3 - 0.15, 0.6, diceZ + 0.1 + Math.random() * 0.3);
       const start = new THREE.Vector3(end.x + 3.5, 3.5, end.z + 1.2); // เข้าจากด้านหน้า ไม่ผ่านต้นไม้
       const final = faceUp(values[i], Math.random() * Math.PI * 2);
       const axis = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
@@ -807,7 +832,7 @@ function create(container, onPick) {
     const p = place(pos);
     marker.position.set(p.x, TOP + 0.02, p.z);
     marker.rotation.y = p.rot;
-    marker.scale.set(pos % PER === 0 ? CORNER : 1, 1, CORNER);
+    marker.scale.set(p.corner ? CORNER : 1, 1, CORNER);
     marker.visible = true;
     window.dispatchEvent(new CustomEvent("landed", { detail: pos }));
   }
@@ -832,15 +857,16 @@ function create(container, onPick) {
     // ถ้าสถานะค้างคิวเยอะ (บอทเล่นเร็ว) ข้ามแอนิเมชันเพื่อให้ตามทัน
     if (pending <= 2) {
       const rolled = state.rollSeq !== before.rollSeq;
+      const trip = state.walk && state.walk.seq !== before.walk?.seq ? state.walk : { by: before.turn, path: [] };
       if (rolled) {
         marker.visible = false;
         await showRoll(state.dice);
-        markLanding(state.players[before.turn].pos);
       }
+      if (rolled || trip.path.length) markLanding(trip.path.at(-1) ?? state.players[before.turn].pos);
       turnRing.visible = false;
       for (const p of state.players) {
-        const from = before.players[p.id].pos;
-        if (from !== p.pos) await walk(state, p.id, from, p.pos);
+        const from = before.players[p.id].pos, path = trip.by === p.id ? trip.path : [];
+        if (from !== p.pos || path.length) await walk(state, p.id, from, path);
       }
       if (rolled && follow && followed === null) await resetCamera(); // ทอยแล้วไม่ได้เดิน
     } else dice.forEach((d, i) => d.quaternion.copy(faceUp(state.dice[i], i)));
@@ -855,8 +881,7 @@ function create(container, onPick) {
   }
 
   // ---------- บรรยากาศ ----------
-  const diceSpot = new THREE.Vector3(0, 0.4, 1.4), sight = new THREE.Line3(), nearest = new THREE.Vector3();
-  const trunk = new THREE.Vector3(TREE.x, TREE.height * 0.35, TREE.z);
+  const sight = new THREE.Line3(), nearest = new THREE.Vector3();
   /** ผู้เล่นหมุนกล้องไปหลังต้นไม้ได้ ถ้าต้นไม้บังลูกเต๋าให้จางลง */
   function fadeTree() {
     sight.set(camera.position, diceSpot).closestPointToPoint(trunk, true, nearest);

@@ -34,7 +34,7 @@
     <div id="characters"></div>
     <div id="hostControls" hidden>
       <label class="row">กระดาน
-        <select id="size" autocomplete="off"><option value="large" selected>ใหญ่ 40 ช่อง</option><option value="small">หมู่บ้าน 28 ช่อง (จบเร็วกว่า)</option></select>
+        <select id="size" autocomplete="off"><option value="large" selected>ใหญ่ 40 ช่อง</option><option value="small">หมู่บ้าน 28 ช่อง (จบเร็วกว่า)</option><option value="forest">ป่าสน 39 ช่อง (มีทางแยก)</option></select>
       </label>
       <label class="row">จำกัดรอบ
         <select id="rounds" autocomplete="off"><option value="0" selected>ไม่จำกัด</option><option value="20">20</option><option value="40">40</option><option value="60">60</option></select>
@@ -382,8 +382,8 @@
           <header><span class="dot" style="background:${COLORS[p.id]}">${TOKENS[p.character]}</span>
             <b title="${esc(p.name)}">${esc(p.name)}</b>${p.id === view.you ? "<em>(คุณ)</em>" : ""}
             <strong>${p.bankrupt ? "ล้มละลาย" : "฿" + p.cash.toLocaleString("th-TH")}</strong></header>
-          <small>${seatState(seat)}${p.inJail ? " · ❄ ติดพายุ" : ""}${p.jailCards ? " · ผ้าห่มวิเศษ " + p.jailCards : ""}</small>
-          ${p.bankrupt ? "" : `<small class="salary">ครบรอบหน้ารับ ฿${Game.salaryFor(p.laps)}</small>`}
+          <small>${seatState(seat)}${p.inJail ? " · ❄ ติดพายุ" : ""}${p.skip ? " · 🌲 หลงป่า พัก 1 ตา" : ""}${p.jailCards ? " · ผ้าห่มวิเศษ " + p.jailCards : ""}</small>
+          ${p.bankrupt ? "" : `<small class="salary">ครบรอบหน้ารับ ฿${Game.nextSalary(p)}${p.shortcut ? " (ลัดป่า)" : ""}</small>`}
           <div>${deeds}</div>
           ${view.isHost && !seat.connected && !seat.bot && !p.bankrupt ? `<button data-takeover="${p.id}">ให้บอทเล่นแทน</button>` : ""}
         </article>`;
@@ -410,7 +410,7 @@
         $("actions").innerHTML = view.isHost ? '<button id="again" class="primary">เล่นใหม่</button>' : "รอ Host เริ่มเกมใหม่";
         return;
       }
-      const WHAT = { roll: "ทอยเต๋า", gift: "สุ่มของขวัญ", takeover: "ซื้อต่อหรือไม่", buy: "ตัดสินใจซื้อ", auction: "ประมูล", debt: "หาเงินใช้หนี้", end: "จบเทิร์น" };
+      const WHAT = { roll: "ทอยเต๋า", gift: "สุ่มของขวัญ", takeover: "ซื้อต่อหรือไม่", fork: "เลือกทาง", buy: "ตัดสินใจซื้อ", auction: "ประมูล", debt: "หาเงินใช้หนี้", end: "จบเทิร์น" };
       $("turnInfo").textContent = (who === view.you ? "ถึงคุณแล้ว: " : "รอ " + g.players[who].name + ": ") + WHAT[g.phase] +
         ` · รอบ ${g.round}${g.maxRounds ? "/" + g.maxRounds : ""} · ค่าผ่านทาง x${Game.tollRate(g)}`;
       let html = "";
@@ -433,6 +433,12 @@
         const t = Game.boardOf(g)[g.offer], price = Game.takeoverPrice(g, g.offer), lv = Game.level(g, g.offer);
         html += `<p>ซื้อต่อ <b>${t.name}</b>${lv ? " พร้อมบ้าน " + lv + " หลัง" : ""} จาก ${esc(g.players[g.owner[g.offer]].name)} ไหม</p>` +
           button({ type: "takeover" }, `ซื้อต่อ ฿${price}`, 'class="primary"') + button({ type: "skip" }, "ไม่ซื้อ" + AUTO_LEFT);
+      } else if (g.phase === "fork") {
+        const [village, woods] = Game.boardOf(g)[me.pos].paths;
+        html += `<p>ถึงทางแยก เหลืออีก <b>${g.steps} ก้าว</b> ไปทางไหนดี</p>` +
+          button({ type: "path", to: woods }, "🌲 เข้าป่า (ทางลัด เสี่ยง)", 'class="primary"') +
+          button({ type: "path", to: village }, "🏘️ ทางหมู่บ้าน" + AUTO_LEFT) +
+          `<p class="watch">ลัดป่าแล้วรอบนี้รับเงินครบรอบครึ่งเดียว</p>`;
       } else if (g.phase === "debt") html += debtPanel(g);
       else if (g.phase === "end") html += button({ type: "endTurn" }, "จบเทิร์น" + AUTO_LEFT, 'class="primary"');
       // ปุ่มสร้างบ้านลัด: ช่องที่สร้างได้ตอนนี้
@@ -446,6 +452,16 @@
       tickClock();
     }
 
+    function specialNote(t) {
+      return {
+        fork: "ทางป่า 8 ก้าวถึงทางออก ทางหมู่บ้าน 16 ก้าว · ลัดป่าแล้วรอบนั้นรับเงินครบรอบครึ่งเดียว",
+        exit: "ทางป่ากลับมารวมกับทางหมู่บ้านที่นี่",
+        wolf: `จ่ายค่าไล่หมาป่า ฿${t.amount}`,
+        chest: `รับเงิน ฿${t.gain}`,
+        ice: "ไหลกลับไปทางแยก ทอยครั้งหน้าเลือกทางใหม่",
+        lost: "จบตานี้ทันที แล้วหยุดพักอีก 1 ตา",
+      }[t.type] ?? "";
+    }
     function renderDetail(g) {
       $("detail").hidden = selected === null;
       if (selected === null) return;
@@ -456,6 +472,7 @@
       else if (t.type === "street") info = `<small>ค่าเช่า ${t.rents[0]} (ครบสี x2) · บ้าน ${t.rents.slice(1, Game.HOTEL).join("/")} · โรงแรม ${t.rents[Game.HOTEL]} · ตอนนี้คูณ x${Game.tollRate(g)}<br>ค่าสร้าง ฿${Game.GROUPS[t.group].cost}</small>`;
       else if (t.type === "station") info = `<small>ค่าเช่าตามจำนวนสถานี ${[25, 50, 100, 200].slice(0, Game.boardOf(g).filter((x) => x.type === "station").length).join("/")}</small>`;
       else if (t.type === "utility") info = `<small>ค่าเช่า = แต้มเต๋า x4${Game.boardOf(g).filter((x) => x.type === "utility").length > 1 ? " (มีครบสอง x10)" : ""}</small>`;
+      else if (specialNote(t)) info = `<small>${specialNote(t)}</small>`;
       if (t.price) info += `<br><small>ราคา ฿${t.price} · จำนอง ฿${t.price / 2} · ซื้อคืน ฿${Game.redeemCost(g, selected)}<br>เจ้าของ: ${owner === undefined ? "ไม่มี" : esc(g.players[owner].name)}${g.mortgaged[selected] ? "<br>🔒 ติดจำนองอยู่" : ""}</small>`;
       const manage = !busy && owner === view.you && Game.actor(g) === view.you
         ? [["build", "สร้าง"], ["sell", "ขายสิ่งปลูกสร้าง"], ["mortgage", "จำนอง"], ["redeem", "ซื้อคืน"]]
@@ -484,6 +501,7 @@
         const toll = Game.rent(g, pos, g.dice[0] + g.dice[1]);
         if (owner !== undefined) lines.push(`ค่าผ่านทางตอนนี้ ฿${toll}`);
       }
+      if (specialNote(t)) lines.push(specialNote(t));
       $("landed").innerHTML = lines.join("<br>");
       $("landed").hidden = false;
     });

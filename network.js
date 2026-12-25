@@ -3,7 +3,7 @@
   "use strict";
 
   const PREFIX = "muangmk3d-", MAX_SEATS = 6;
-  const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, ANIM_MS = 4000, FALL_MS = 7000, AUTO_MS = 8000, AUTO_PHASES = ["takeover", "end"], STEP_MS = 230, RETRY_MS = 3000, MAX_RETRY = 30;
+  const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, ANIM_MS = 4000, FALL_MS = 7000, AUTO_MS = 8000, AUTO_PHASES = ["takeover", "end", "fork"], STEP_MS = 230, RETRY_MS = 3000, MAX_RETRY = 30;
   const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
   const randomText = (n) =>
@@ -78,10 +78,8 @@
       botTimer = setTimeout(() => act(id, Game.botAction(game)), BOT_MS + fallTime());
     }
     function sceneTime(before, after) {
-      if (before.rollSeq === after.rollSeq) return 0;
-      const length = Game.boardOf(after).length, mover = before.turn;
-      const steps = (after.players[mover].pos - before.players[mover].pos + length) % length;
-      return ANIM_MS + steps * STEP_MS;
+      const steps = after.walk && after.walk.seq !== before.walk?.seq ? after.walk.path.length : 0;
+      return (before.rollSeq === after.rollSeq ? 0 : ANIM_MS) + steps * STEP_MS;
     }
     function act(id, action) {
       const result = Game.apply(game, id, action);
