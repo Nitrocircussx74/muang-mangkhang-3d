@@ -652,10 +652,25 @@ function create(container, onPick) {
     turnRing.material.color.setHex(COLORS[p.id]);
   }
 
+  const marker = new THREE.Mesh(new THREE.BoxGeometry(1, 0.03, 1),
+    new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, depthWrite: false }));
+  marker.visible = false;
+  marker.onBeforeRender = () => { marker.material.opacity = 0.4 + 0.25 * Math.sin(performance.now() / 160); };
+  scene.add(marker);
+  function markLanding(pos) {
+    const p = place(pos);
+    marker.position.set(p.x, TOP + 0.02, p.z);
+    marker.rotation.y = p.rot;
+    marker.scale.set(pos % 10 === 0 ? CORNER : 1, 1, CORNER);
+    marker.visible = true;
+    window.dispatchEvent(new CustomEvent("landed", { detail: pos }));
+  }
+
   async function play(state) {
     const fresh = !shown || state.version < shown.version || state.players.length !== shown.players.length;
     if (fresh) {
       tokens.forEach((t) => scene.remove(t));
+      marker.visible = false;
       tokenScale = state.players.length > 4 ? 0.85 : 1.15;
       tokens = state.players.map((p) => { const t = tokenModel(p); scene.add(t); return t; });
       controls.autoRotate = false;
@@ -669,7 +684,11 @@ function create(container, onPick) {
     // ถ้าสถานะค้างคิวเยอะ (บอทเล่นเร็ว) ข้ามแอนิเมชันเพื่อให้ตามทัน
     if (pending <= 2) {
       const rolled = state.rollSeq !== before.rollSeq;
-      if (rolled) await showRoll(state.dice);
+      if (rolled) {
+        marker.visible = false;
+        await showRoll(state.dice);
+        markLanding(state.players[before.turn].pos);
+      }
       turnRing.visible = false;
       for (const p of state.players) {
         const from = before.players[p.id].pos;

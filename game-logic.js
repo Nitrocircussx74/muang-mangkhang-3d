@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
 
-  const GO_SALARY = 200, START_CASH = 1500, JAIL_FINE = 50, JAIL_POS = 10;
+  const GO_SALARY = 200, LAP_BONUS = 100, MAX_SALARY = 600, START_CASH = 1500, JAIL_FINE = 50, JAIL_POS = 10;
 
   // ---------- กระดาน 40 ช่อง ----------
   const GROUPS = [
@@ -97,12 +97,12 @@
     const characters = assignCharacters(opts.characters || [], names.length);
     return {
       players: names.map((name, id) => ({
-        id, name, character: characters[id], cash: START_CASH, pos: 0, inJail: false, jailTries: 0, jailCards: 0, bankrupt: false,
+        id, name, character: characters[id], cash: START_CASH, pos: 0, inJail: false, jailTries: 0, jailCards: 0, bankrupt: false, laps: 0,
       })),
       owner: {}, houses: {}, mortgaged: {}, houseBank: 32, hotelBank: 12,
       turn: 0, round: 1, maxRounds: opts.maxRounds || 0,
       phase: "roll", dice: [1, 1], rollSeq: 0, doubles: 0, again: false,
-      debts: [], pendingMove: 0, auction: null, winner: null, version: 0, built: false, events: [],
+      debts: [], pendingMove: 0, auction: null, winner: null, version: 0, built: false, landed: false, events: [],
       decks: { chance: shuffle(CHANCE.length, rng), fund: shuffle(FUND.length, rng) },
       log: ["เริ่มเกม ตาของ " + names[0]],
     };
@@ -155,7 +155,7 @@
   // ---------- เงื่อนไขของแต่ละ action ----------
   function canBuild(s, id, pos) {
     const t = BOARD[pos];
-    if (s.built || !["roll", "end"].includes(s.phase) || !t || t.type !== "street" || s.owner[pos] !== id || s.mortgaged[pos]) return false;
+    if (s.built || !s.landed || s.players[id].pos !== pos || !["roll", "end"].includes(s.phase) || !t || t.type !== "street" || s.owner[pos] !== id || s.mortgaged[pos]) return false;
     const lv = level(s, pos);
     if (lv >= 5 || s.players[id].cash < GROUPS[t.group].cost) return false;
     return lv === 4 ? s.hotelBank > 0 : s.houseBank > 0;
@@ -238,9 +238,12 @@
 
   function moveTo(s, p, pos, passGo) {
     if (passGo && pos < p.pos) {
-      p.cash += GO_SALARY;
-      say(s, p.name + " ผ่านบ้านซานต้า รับ " + GO_SALARY);
-      announce(s, "gain", p.name + " ผ่านบ้านซานต้า รับ " + GO_SALARY);
+      const salary = Math.min(MAX_SALARY, GO_SALARY + LAP_BONUS * (p.laps || 0));
+      p.cash += salary;
+      p.laps = (p.laps || 0) + 1;
+      const text = p.name + " ครบรอบที่ " + p.laps + " รับ " + salary;
+      say(s, text);
+      announce(s, "gain", text);
     }
     p.pos = pos;
   }
@@ -252,6 +255,7 @@
   function land(s, p, rng, rentFactor) {
     const t = BOARD[p.pos];
     say(s, p.name + " ตกช่อง " + t.name);
+    s.landed = true;
     afterMove(s);
     if (isDeed(p.pos)) {
       const o = s.owner[p.pos];
@@ -395,7 +399,7 @@
       const best = alive(s).reduce((a, b) => (netWorth(s, b.id) > netWorth(s, a.id) ? b : a));
       return declareWinner(s, best.id, " ด้วยทรัพย์สินรวมสูงสุดเมื่อครบ " + s.maxRounds + " รอบ");
     }
-    s.turn = next; s.built = false; s.doubles = 0; s.again = false; s.phase = "roll";
+    s.turn = next; s.built = false; s.landed = false; s.doubles = 0; s.again = false; s.phase = "roll";
     say(s, "— ตาของ " + s.players[next].name);
   }
 
@@ -447,6 +451,8 @@
       case "endTurn": nextTurn(s); break;
       case "bankrupt": bankrupt(s, id, rng); break;
     }
+    // ขายและจำนองหมดแล้วยังไม่พอจ่าย = ล้มละลายทันที
+    while (s.phase === "debt" && raisable(s, s.debts[0].from) < s.debts[0].amount) bankrupt(s, s.debts[0].from, rng);
     s.version += 1;
     return { ok: true, state: s };
   }

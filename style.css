@@ -90,3 +90,6 @@ nav { top: 10px; right: 10px; display: flex; gap: 6px; }
 #clock { position: absolute; top: 10px; left: calc(50% + 230px); padding: 8px 14px; font-weight: 700; }
 #clock.urgent { color: #ff6b6b; border-color: #ff6b6b; }
 @media (max-width: 1000px) { #clock { left: auto; right: 10px; top: 60px; } }
+
+#landed { bottom: 40px; left: 10px; max-width: 250px; padding: 10px 14px; z-index: 4; pointer-events: none; }
+@media (max-width: 700px) { #landed { bottom: auto; top: 110px; left: auto; right: 10px; max-width: 180px; font-size: 12px; } }

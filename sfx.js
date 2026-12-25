@@ -16,14 +16,23 @@
   };
   SOUNDS.bankrupt = SOUNDS.jail;
 
-  const NOTE = { C: 262, D: 294, E: 330, F: 349, G: 392, A: 440, B: 494, c: 523, d: 587, e: 659, "-": 0 };
-  const TUNE = "G-ceG-A-G-e---F-AcF-G-E-C---D-FAd-c-B-G---c-e-d-B-c-------";
-  const BEAT = 0.2;
+  const NOTE = {
+    F2: 87, G2: 98, A2: 110, C3: 131, D3: 147, E3: 165,
+    C5: 523, D5: 587, E5: 659, F5: 698, G5: 784, A5: 880, B5: 988, C6: 1047,
+  };
+  // หนึ่งห้อง = [เบส, ทำนอง 8 จังหวะ] · "-" คือเงียบ
+  const BARS = [
+    ["C3", "E5 - G5 - C6 - G5 -"], ["A2", "A5 - G5 E5 - - C5 -"], ["F2", "F5 - A5 - C6 - A5 -"], ["G2", "G5 - - B5 D5 - - -"],
+    ["C3", "E5 E5 G5 - E5 - C5 -"], ["E3", "B5 - G5 - E5 - G5 -"], ["F2", "A5 - F5 A5 - C6 A5 -"], ["G2", "G5 - D5 - G5 - - -"],
+    ["A2", "C6 - - A5 E5 - A5 -"], ["E3", "G5 - B5 - G5 E5 - -"], ["F2", "F5 G5 A5 - F5 - C5 -"], ["C3", "E5 - G5 - E5 - - -"],
+    ["D3", "D5 - F5 - A5 - F5 -"], ["G2", "B5 - A5 - G5 - D5 -"], ["C3", "C6 - G5 E5 - G5 C6 -"], ["G2", "D5 - E5 - D5 - - -"],
+  ];
+  const BEAT = 0.25;
 
   let ctx = null, timer = null, band = null;
   const read = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch (e) { return fallback; } };
   const write = (key, value) => { try { localStorage.setItem(key, value); } catch (e) { console.warn("จำค่าเสียงไม่ได้", e); } };
-  const state = { sound: read("mm_sound", "1") === "1", music: read("mm_music", "0") === "1" };
+  const state = { sound: read("mm_sound", "1") === "1", music: read("mm_music", "1") === "1" };
 
   function tone(freq, at, length, type = "sine", volume = 1, out = ctx.destination) {
     const osc = ctx.createOscillator(), gain = ctx.createGain(), start = ctx.currentTime + at;
@@ -38,7 +47,13 @@
   }
 
   function loop() {
-    [...TUNE].forEach((n, i) => { if (NOTE[n]) tone(NOTE[n], i * BEAT, BEAT * 1.8, "sine", 0.3, band); });
+    BARS.forEach(([bass, melody], bar) => {
+      const start = bar * 8 * BEAT;
+      melody.split(" ").forEach((n, i) => { if (NOTE[n]) tone(NOTE[n], start + i * BEAT, BEAT * 1.7, "sine", 0.28, band); });
+      [0, 4].forEach((i) => tone(NOTE[bass], start + i * BEAT, BEAT * 3.5, "triangle", 0.45, band));
+      [2, 6].forEach((i) => tone(NOTE[bass] * 3, start + i * BEAT, BEAT * 1.2, "triangle", 0.12, band));
+      for (let i = 0; i < 8; i++) tone(i % 2 ? 5200 : 4600, start + i * BEAT, 0.05, "square", 0.025, band); // กระดิ่งเลื่อน
+    });
   }
   function syncMusic() {
     const wanted = state.music && ctx;
@@ -46,7 +61,7 @@
       band = ctx.createGain();
       band.connect(ctx.destination);
       loop();
-      timer = setInterval(loop, TUNE.length * BEAT * 1000);
+      timer = setInterval(loop, BARS.length * 8 * BEAT * 1000);
     }
     if (!wanted && timer) { clearInterval(timer); timer = null; band.disconnect(); } // ตัดโน้ตที่ตั้งคิวไว้แล้วด้วย
   }

@@ -58,6 +58,7 @@
     <section id="detail" class="glass" hidden></section>
     <section id="controls" class="glass"><div id="dice"></div><div id="actions"></div></section>
     <ul id="log" class="glass"></ul>
+    <section id="landed" class="glass" hidden></section>
     <div id="rollResult" class="glass" hidden></div>
   </div>
 
@@ -246,7 +247,7 @@
         html += [1, 10, 50, 100].map((n) => button({ type: "bid", amount: g.auction.bid + n }, `+${n} = ฿${g.auction.bid + n}`)).join("") +
           button({ type: "pass" }, "ผ่าน");
       } else if (g.phase === "end") html += button({ type: "endTurn" }, "จบเทิร์น", 'class="primary"');
-      else html += "<p>กดโฉนดของคุณเพื่อขายสิ่งปลูกสร้างหรือจำนอง</p>" + button({ type: "bankrupt" }, "ประกาศล้มละลาย");
+      else html += "<p>กดโฉนดของคุณเพื่อขายสิ่งปลูกสร้างหรือจำนอง</p>";
       // ปุ่มสร้างบ้านลัด: ช่องที่สร้างได้ตอนนี้
       const builds = Game.owned(g, view.you).filter((pos) => Game.can(g, view.you, { type: "build", pos }))
         .map((pos) => button({ type: "build", pos }, `${Game.level(g, pos) === 4 ? "🏨 สร้างโรงแรม" : "🏠 สร้างบ้าน"} ${Game.BOARD[pos].name} ฿${Game.GROUPS[Game.BOARD[pos].group].cost}`)).join("");
@@ -280,6 +281,17 @@
     }
 
     window.addEventListener("token-hop", () => Sfx.play("hop"));
+    window.addEventListener("landed", ({ detail: pos }) => {
+      const g = view.game, t = Game.BOARD[pos], owner = g.owner[pos];
+      const lines = [`<b>📍 ${t.name}</b>`];
+      if (t.price) {
+        lines.push(`ราคา ฿${t.price} · เจ้าของ: ${owner === undefined ? "ไม่มี" : esc(g.players[owner].name)}`);
+        const toll = Game.rent(g, pos, g.dice[0] + g.dice[1]);
+        if (owner !== undefined) lines.push(`ค่าผ่านทางตอนนี้ ฿${toll}`);
+      }
+      $("landed").innerHTML = lines.join("<br>");
+      $("landed").hidden = false;
+    });
     window.addEventListener("dice-result", ({ detail }) => {
       $("rollResult").hidden = !detail;
       if (detail) $("rollResult").innerHTML = `<b>${detail[0] + detail[1]}</b><span>${detail[0]} + ${detail[1]}${detail[0] === detail[1] ? " · เบิ้ล!" : ""}</span>`;
