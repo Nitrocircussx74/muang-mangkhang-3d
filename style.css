@@ -82,3 +82,11 @@ nav { top: 10px; right: 10px; display: flex; gap: 6px; }
 #characters button.picked { border-color: #f2c14e; box-shadow: 0 0 12px #f2c14e; }
 #characters button:disabled { opacity: .35; }
 #room { max-height: 100%; overflow-y: auto; }
+
+#toast { position: absolute; top: 66px; left: 50%; transform: translateX(-50%); max-width: min(520px, 86vw); padding: 12px 22px; text-align: center; font-size: 18px; font-weight: 700; pointer-events: none; z-index: 5; }
+#toast[data-kind="pay"], #toast[data-kind="jail"], #toast[data-kind="bankrupt"] { border-color: #ff6b6b; }
+#toast[data-kind="gain"], #toast[data-kind="buy"], #toast[data-kind="build"] { border-color: #5be49b; }
+#toast[data-kind="card"], #toast[data-kind="win"] { border-color: #f2c14e; font-size: 21px; }
+#clock { position: absolute; top: 10px; left: calc(50% + 230px); padding: 8px 14px; font-weight: 700; }
+#clock.urgent { color: #ff6b6b; border-color: #ff6b6b; }
+@media (max-width: 1000px) { #clock { left: auto; right: 10px; top: 60px; } }

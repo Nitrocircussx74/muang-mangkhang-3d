@@ -580,6 +580,7 @@ function create(container, onPick) {
     for (let n = 1; n <= steps; n++) {
       const pos = (from + (back ? -n : n) + 40) % 40;
       await hop(token, spot(state, id, pos), ms, 0.55);
+      window.dispatchEvent(new Event("token-hop"));
     }
   }
   function moveCamera(position, target, ms) {

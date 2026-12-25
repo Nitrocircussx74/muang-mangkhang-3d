@@ -94,6 +94,34 @@ assert.deepStrictEqual(chars([]), [0, 1, 2, 3, 4, 5]);
 assert.deepStrictEqual(chars([5, null, 0, 5, 99, null]), [5, 1, 0, 2, 3, 4]);
 assert.throws(() => Game.createGame([...six, "g"]));
 
+// เหตุการณ์ของแต่ละคำสั่ง
+const kinds = (g) => g.events.map((e) => e.kind);
+s = Game.apply(fresh(), 0, { type: "roll" }, dice(1, 2)).state;
+s = Game.apply(s, 0, { type: "buy" }).state;
+assert.deepStrictEqual(kinds(s), ["buy"]);
+s = fresh();
+s.owner[3] = 1; s.round = 3;
+s = Game.apply(s, 0, { type: "roll" }, dice(1, 2)).state;
+assert.deepStrictEqual(kinds(s), ["pay"]);
+assert(s.events[0].text.includes("x2"));
+s = Game.apply(s, 0, { type: "endTurn" }).state;
+assert.deepStrictEqual(s.events, []);
+s = Game.apply(fresh(), 0, { type: "roll" }, dice(3, 4)).state; // ช่องการ์ด
+assert(kinds(s).includes("card"));
+
+// หมดเวลา: เกมกดค่าที่ปลอดภัยให้
+s = fresh();
+assert.deepStrictEqual(Game.timeoutAction(s), { type: "roll" });
+s = Game.apply(s, 0, { type: "roll" }, dice(1, 2)).state;
+assert.deepStrictEqual(Game.timeoutAction(s), { type: "decline" });
+s = Game.apply(s, 0, Game.timeoutAction(s)).state;
+assert.deepStrictEqual(Game.timeoutAction(s), { type: "pass" });
+s = fresh(); s.phase = "end";
+assert.deepStrictEqual(Game.timeoutAction(s), { type: "endTurn" });
+s = fresh(); s.players[0].cash = 10;
+s = Game.apply(s, 0, { type: "roll" }, dice(1, 3)).state;
+assert.deepStrictEqual(Game.timeoutAction(s), { type: "bankrupt" });
+
 // บอทเล่นกันเอง + กดมั่ว: เกมต้องไม่ค้าง เงินไม่ติดลบ บ้านไม่หาย
 let finished = 0;
 for (let seed = 1; seed <= 600; seed++) {

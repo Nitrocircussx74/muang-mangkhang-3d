@@ -3,7 +3,7 @@
   "use strict";
 
   const PREFIX = "muangmk3d-", MAX_SEATS = 6;
-  const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, RETRY_MS = 3000, MAX_RETRY = 30;
+  const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, ANIM_MS = 4000, RETRY_MS = 3000, MAX_RETRY = 30;
   const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
   const randomText = (n) =>
@@ -33,12 +33,15 @@
       : [{ name: cleanName(name), token: randomText(20), bot: false, connected: true }];
     let game = saved ? saved.game : null;
     let maxRounds = saved ? saved.maxRounds : 0;
+    let turnLimit = saved?.turnLimit || 0;
+    let deadline = 0, clockKey = "", clockTimer = null;
     const links = new Map(); // conn -> { token, seen }
     let peer = null, botTimer = null, retries = 0, closed = false;
 
     const seatOf = (token) => seats.findIndex((s) => s.token === token);
     const view = (you) => ({
       code: roomCode, you, isHost: you === 0, maxRounds,
+      timeLeft: deadline ? Math.max(0, deadline - Date.now()) : null,
       seats: seats.map(({ name: n, bot, connected, character }) => ({ name: n, bot, connected, character })),
       game: game && { ...game, decks: undefined }, // ไม่เปิดลำดับการ์ดให้ใครเห็น
     });
@@ -47,13 +50,23 @@
       if (conn.open) conn.send(msg);
     }
     function sync() {
-      store.set("localStorage", key, { seats, game, maxRounds });
+      armClock();
+      store.set("localStorage", key, { seats, game, maxRounds, turnLimit });
       links.forEach((link, conn) => {
         const i = seatOf(link.token);
         if (i >= 0) send(conn, { t: "view", view: view(i) });
       });
       onView(view(0));
       scheduleBot();
+    }
+    // นับใหม่เฉพาะเมื่อถึงการตัดสินใจใหม่ การสร้างหรือจำนองระหว่างนั้นไม่ต่อเวลา
+    function armClock() {
+      clearTimeout(clockTimer);
+      const id = game ? Game.actor(game) : null;
+      if (!turnLimit || id === null || seats[id].bot) { deadline = 0; clockKey = ""; return; }
+      const next = [id, game.phase, game.rollSeq, game.auction?.bid, game.auction?.bidders.length].join(":");
+      if (next !== clockKey) { clockKey = next; deadline = Date.now() + turnLimit * 1000 + ANIM_MS; }
+      clockTimer = setTimeout(() => act(id, Game.timeoutAction(game)), Math.max(BOT_MS, deadline - Date.now()));
     }
     function scheduleBot() {
       clearTimeout(botTimer);
@@ -164,11 +177,13 @@
     return {
       action: (action) => game && act(0, action),
       pick: (character) => choose(0, character),
-      start(rounds) {
+      start(rounds, limit) {
         if (game && game.phase !== "over") return;
         seats = seats.filter((s) => s.connected || s.bot);
         if (seats.length < 2) return onView(view(0));
         maxRounds = rounds;
+        turnLimit = limit;
+        clockKey = "";
         game = Game.createGame(seats.map((s) => s.name), { maxRounds, characters: seats.map((s) => s.character) });
         sync();
       },
@@ -178,7 +193,7 @@
       kick(i) { // เฉพาะในห้องรอ
         if (!game && i > 0 && seats[i] && !seats[i].connected) { seats.splice(i, 1); sync(); }
       },
-      close() { closed = true; clearInterval(watchdog); clearTimeout(botTimer); if (peer) peer.destroy(); },
+      close() { closed = true; clearInterval(watchdog); clearTimeout(botTimer); clearTimeout(clockTimer); if (peer) peer.destroy(); },
     };
   }
 
