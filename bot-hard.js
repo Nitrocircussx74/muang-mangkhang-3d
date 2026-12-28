@@ -11,7 +11,7 @@
 
   const groupOf = (s, pos) => {
     const board = Game.boardOf(s), t = board[pos];
-    return board.map((_, at) => at).filter((at) => (t.type === "street" ? board[at].type === "street" && board[at].group === t.group : board[at].type === t.type));
+    return board.map((_, at) => at).filter((at) => !Game.isSunk(s, at)).filter((at) => (t.type === "street" ? board[at].type === "street" && board[at].group === t.group : board[at].type === t.type));
   };
   /** ได้ช่องนี้แล้วครบชุด หรือกันไม่ให้คนอื่นครบชุด */
   function finishesSet(s, id, pos) {
@@ -20,7 +20,7 @@
   }
 
   const rentFor = (s, id, pos) => (s.owner[pos] === undefined || s.owner[pos] === id ? 0 : Game.rent(s, pos, 7));
-  const reachable = (s, p) => range(2, 12).map((total) => ({ total, pos: (p.pos + total) % Game.boardOf(s).length }));
+  const reachable = (s, p) => range(2, 12).map((total) => ({ total, pos: Game.ahead(s, p.pos, total) }));
   const worstAhead = (s, p) => Math.max(0, ...reachable(s, p).map(({ pos }) => rentFor(s, p.id, pos)));
   const expectedAhead = (s, p) => reachable(s, p).reduce((sum, { total, pos }) => sum + chanceOf(total) * rentFor(s, p.id, pos), 0);
 
@@ -37,18 +37,21 @@
   }
 
   function bid(s, id, p, tuning) {
+    if (Game.isCracked(s, s.auction.pos)) return { type: "pass" };
     const { pos, bid: now } = s.auction, price = Game.boardOf(s)[pos].price, amount = now + 10;
     const limit = price * (finishesSet(s, id, pos) ? tuning.bidLimit * 1.5 : tuning.bidLimit);
     return amount <= Math.min(limit, p.cash - 50) ? { type: "bid", amount } : { type: "pass" };
   }
 
   function takeover(s, id, p, tuning) {
+    if (Game.isCracked(s, s.offer)) return { type: "skip" };
     const price = Game.takeoverPrice(s, s.offer), left = p.cash - price;
     const worth = Game.rent(s, s.offer, 7) / price >= tuning.takeoverYield || finishesSet(s, id, s.offer);
     return worth && left >= tuning.takeoverReserve ? { type: "takeover" } : { type: "skip" };
   }
 
   function buy(s, id, p, tuning) {
+    if (Game.isCracked(s, p.pos)) return { type: "decline" };
     const house = { type: "buy", house: true };
     if (Game.can(s, id, house) && p.cash - Game.priceWithHouse(s, p.pos) >= tuning.houseReserve) return house;
     return Game.can(s, id, { type: "buy" }) && p.cash - Game.boardOf(s)[p.pos].price >= tuning.buyReserve ? { type: "buy" } : { type: "decline" };
@@ -63,7 +66,7 @@
     if (!can({ type: "useDice", total: 2 })) return null;
     const gain = ({ pos }) => {
       const t = Game.boardOf(s)[pos];
-      if (!t.price) return 0;
+      if (!t.price || Game.isCracked(s, pos)) return 0;
       if (s.owner[pos] === undefined) return p.cash >= t.price ? t.price * (finishesSet(s, id, pos) ? 2 : 1) : 0;
       return s.owner[pos] === id && t.type === "street" && Game.level(s, pos) < Game.HOTEL ? t.price / 2 : -rentFor(s, id, pos);
     };
@@ -95,16 +98,17 @@
       case "fork": return Game.botAction(s);
     }
     const build = { type: "build", pos: p.pos };
-    if (can(build) && p.cash - Game.GROUPS[Game.boardOf(s)[p.pos].group].cost >= tuning.buildReserve) return build;
-    const redeem = best(mine.filter((pos) => can({ type: "redeem", pos }) && p.cash - Game.redeemCost(s, pos) >= tuning.redeemReserve), (pos) => Game.boardOf(s)[pos].price);
+    if (can(build) && !Game.isCracked(s, p.pos) && p.cash - Game.GROUPS[Game.boardOf(s)[p.pos].group].cost >= tuning.buildReserve) return build;
+    const safe = mine.filter((pos) => !Game.isCracked(s, pos));
+    const redeem = best(safe.filter((pos) => can({ type: "redeem", pos }) && p.cash - Game.redeemCost(s, pos) >= tuning.redeemReserve), (pos) => Game.boardOf(s)[pos].price);
     if (redeem !== undefined) return { type: "redeem", pos: redeem };
     if (s.phase === "end") return { type: "endTurn" };
-    const item = useItem(s, id, p, mine);
+    const item = useItem(s, id, p, safe);
     if (item) return item;
     const money = [
       p.loan && (p.loan.left <= 1 || p.cash - p.loan.due >= 800) && { type: "repay" },
       p.cash < tuning.loanBelow && { type: "borrow", amount: 500 },
-      shop(s, id, p, mine, tuning),
+      shop(s, id, p, safe, tuning),
     ].find(can);
     return money || (p.inJail ? Game.leaveStorm(s) : { type: "roll" });
   }

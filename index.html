@@ -45,10 +45,9 @@
     <form id="renameForm" class="row">ชื่อ <input id="newName" maxlength="16" autocomplete="off"><button>เปลี่ยนชื่อ</button></form>
     <p>เลือกตัวละคร</p>
     <div id="characters"></div>
+    <p id="mapHint"></p>
+    <div id="maps"></div>
     <div id="hostControls" hidden>
-      <label class="row">กระดาน
-        <select id="size" autocomplete="off"><option value="large" selected>ใหญ่ 40 ช่อง</option><option value="small">หมู่บ้าน 28 ช่อง (จบเร็วกว่า)</option><option value="forest">ป่าสน 39 ช่อง (มีทางแยก)</option></select>
-      </label>
       <label class="row">จำกัดรอบ
         <select id="rounds" autocomplete="off"><option value="0" selected>ไม่จำกัด</option><option value="20">20</option><option value="40">40</option><option value="60">60</option></select>
       </label>
@@ -62,6 +61,8 @@
     </div>
     <button class="leave">ออกจากห้อง</button>
   </main>
+
+  <section id="mapView" class="glass" role="dialog" aria-modal="true" aria-labelledby="mapName" hidden></section>
 
   <div id="hud" hidden>
     <aside id="players"></aside>
@@ -338,11 +339,11 @@
       view = v;
       deadline = v.timeLeft == null ? null : Date.now() + v.timeLeft;
       if (!v.game) { show("room"); return renderRoom(); }
+      showMap(null);
       const rolled = v.game.rollSeq !== rollSeq && toldVersion !== null;
       show("hud");
       renderFast();
       scene.skipScenes(!!v.fast);
-      if (v.game.size) $("size").value = v.game.size;
       if (selected !== null && !Game.boardOf(v.game)[selected]) selected = null;
       const ticket = ++seen;
       busy = true;
@@ -377,7 +378,8 @@
     }
 
     function tell(events) {
-      toasts = [...toasts, ...events].slice(-4);
+      const fell = events.some((e) => e.kind === "splash");
+      toasts = [...toasts, ...events.filter((e) => !(fell && e.kind === "pay"))].slice(-6);
       if (!toasting) nextToast();
     }
     function nextToast() {
@@ -570,6 +572,7 @@
         const taken = view.seats.some((s, i) => i !== view.you && !s.robot && s.character === c);
         return `<button data-character="${c}" class="${mine === c ? "picked" : ""}" ${taken ? "disabled" : ""}><span>${icon}</span>${TOKEN_NAMES[c]}</button>`;
       }).join("");
+      renderMaps();
       if (document.activeElement !== $("newName")) $("newName").value = view.seats[view.you]?.name ?? "";
       $("hostControls").hidden = $("botControls").hidden = $("start").hidden = !view.isHost;
       $("start").disabled = view.seats.filter((s) => s.connected || s.robot).length < 2;
@@ -580,13 +583,47 @@
       paintLink();
     }
 
+    const MAPS = {
+      large: { name: "กระดานใหญ่", note: "กระดานหลัก ที่ดินเยอะสุด", more: "เดินวนรอบหมู่บ้าน มีสถานี 4 แห่งและที่ดินครบ 8 สี เหมาะกับเกมยาวหรือเล่นหลายคน" },
+      small: { name: "หมู่บ้าน", note: "รอบสั้น จบเร็วกว่า", more: "กระดานเล็ก เดินครบรอบไว เจอที่ดินของคนอื่นบ่อย เหมาะกับเวลาน้อย" },
+      forest: { name: "ป่าสน", note: "มีทางแยกลัดป่า", more: "ถึงทางแยกแล้วเลือกได้ว่าจะอ้อมหมู่บ้าน 16 ก้าว หรือลัดป่า 8 ก้าว ในป่ามีหมาป่า หีบสมบัติ น้ำแข็งแตก และหลงป่า" },
+      lake: { name: "ทะเลสาบน้ำแข็ง", note: "น้ำแข็งละลาย ช่องจมทีละแผ่น", more: `ตั้งแต่รอบที่ ${Game.MELT.from} แผ่นน้ำแข็งจมทุก ${Game.MELT.every} รอบ รอบละ ${Game.MELT.each} แผ่น จนเหลือ ${Game.MELT.keep} แผ่น แผ่นที่จะจมมีรอยร้าวเตือนก่อน ที่ดินที่จมได้เงินคืน ใครยืนอยู่ตกน้ำเสีย ฿${Game.MELT.fine}` },
+    };
+    const mapPicture = (size) => `<img src="maps/${size}.jpg" width="800" height="500" alt="ภาพ${MAPS[size].name}">`;
+    $("maps").innerHTML = Object.entries(MAPS).map(([size, { name, note }]) => `<article data-size="${size}">
+      <button data-preview="${size}" aria-label="ดูภาพใหญ่ ${name}">${mapPicture(size)}<span>🔍</span></button>
+      <button data-map="${size}"><b>${name}</b><small>${Game.BOARDS[size].length} ช่อง · ${note}</small></button></article>`).join("");
+    let shownSize = null;
+    function renderMaps() {
+      $("mapHint").textContent = view.isHost ? "เลือกแผนที่" : "แผนที่ที่ Host เลือก";
+      $("maps").querySelectorAll("article").forEach((card) => {
+        const picked = card.dataset.size === view.size;
+        card.classList.toggle("picked", picked);
+        card.lastElementChild.setAttribute("aria-pressed", picked);
+        card.lastElementChild.disabled = !view.isHost;
+      });
+      if (shownSize !== view.size) {
+        const row = $("maps"), card = row.querySelector(".picked");
+        if (card) row.scrollTo({ left: card.offsetLeft - (row.clientWidth - card.offsetWidth) / 2 });
+        shownSize = view.size;
+      }
+    }
+    function showMap(size) {
+      $("mapView").hidden = !size;
+      if (!size) return;
+      const { name, more } = MAPS[size];
+      $("mapView").innerHTML = `${mapPicture(size)}<h2 id="mapName">${name} · ${Game.BOARDS[size].length} ช่อง</h2><p>${more}</p>
+        <div class="row">${view.isHost ? `<button data-map="${size}" class="primary">เลือกแผนที่นี้</button>` : ""}<button data-preview="">ปิด</button></div>`;
+      $("mapView").querySelector("button").focus();
+    }
+
     // ---------- HUD ----------
     function playerCard(g, p) {
       const seat = view.seats[p.id];
       const deeds = Game.owned(g, p.id).map((pos) => {
         const t = Game.boardOf(g)[pos];
         const color = t.type === "street" ? Game.GROUPS[t.group].color : "#9aa4b2";
-        return `<button class="deed ${g.mortgaged[pos] ? "off" : ""}" data-pos="${pos}" style="border-left-color:${color}">${g.mortgaged[pos] ? "🔒 " : ""}${Game.hasSign(g, pos) ? "💰 " : ""}${t.name}</button>`;
+        return `<button class="deed ${g.mortgaged[pos] ? "off" : ""}" data-pos="${pos}" style="border-left-color:${color}">${g.mortgaged[pos] ? "🔒 " : ""}${Game.hasSign(g, pos) ? "💰 " : ""}${Game.isCracked(g, pos) ? "🧊 " : ""}${t.name}</button>`;
       }).join("");
       const now = p.id === g.turn && g.phase !== "over";
       const flags = p.bankrupt ? "" : (seat.connected || seat.bot ? "" : "🔴") + (p.inJail || p.skip ? "❄️" : "") + (p.loan ? "🏦" : "");
@@ -639,7 +676,7 @@
       let html = "";
       if (g.phase === "auction") {
         const a = g.auction;
-        html += `<p>ประมูล <b>${Game.boardOf(g)[a.pos].name}</b> · สูงสุด ฿${a.bid}${a.leader === null ? "" : " โดย " + esc(g.players[a.leader].name)}</p>`;
+        html += `<p>ประมูล <b>${Game.boardOf(g)[a.pos].name}</b>${crackNote(g, a.pos)} · สูงสุด ฿${a.bid}${a.leader === null ? "" : " โดย " + esc(g.players[a.leader].name)}</p>`;
       }
       if (g.phase === "debt" && who !== view.you) html += `<p>${esc(g.players[who].name)} ต้องจ่าย ฿${g.debts[0].amount} (${esc(g.debts[0].reason)})</p>`;
       if (who !== view.you) { $("actions").innerHTML = html + '<p class="watch">👀 โหมดดู</p>'; return; }
@@ -649,7 +686,7 @@
       } else if (g.phase === "buy") {
         const t = Game.boardOf(g)[me.pos];
         const withHouse = Game.can(g, view.you, { type: "buy", house: true });
-        html += `<p>📍 <b>${t.name}</b> ยังไม่มีเจ้าของ</p>` +
+        html += `<p>📍 <b>${t.name}</b> ยังไม่มีเจ้าของ${crackNote(g, me.pos)}</p>` +
           (withHouse ? button({ type: "buy", house: true }, `🏠 ซื้อที่ดิน + บ้าน 1 หลัง ฿${Game.priceWithHouse(g, me.pos)}`, 'class="primary"') : "") +
           button({ type: "buy" }, `${t.type === "street" ? "ซื้อที่ดินอย่างเดียว" : "ซื้อ"} ฿${t.price}`, withHouse ? "" : 'class="primary"') +
           button({ type: "decline" }, "ไม่ซื้อ (ประมูล)");
@@ -658,7 +695,7 @@
           button({ type: "pass" }, "ผ่าน");
       } else if (g.phase === "takeover") {
         const t = Game.boardOf(g)[g.offer], price = Game.takeoverPrice(g, g.offer), lv = Game.level(g, g.offer);
-        html += `<p>ซื้อต่อ <b>${t.name}</b>${lv ? " พร้อมบ้าน " + lv + " หลัง" : ""} จาก ${esc(g.players[g.owner[g.offer]].name)} ไหม</p>` +
+        html += `<p>ซื้อต่อ <b>${t.name}</b>${lv ? " พร้อมบ้าน " + lv + " หลัง" : ""} จาก ${esc(g.players[g.owner[g.offer]].name)} ไหม${crackNote(g, g.offer)}</p>` +
           button({ type: "takeover" }, `ซื้อต่อ ฿${price}`, 'class="primary"') + button({ type: "skip" }, "ไม่ซื้อ" + AUTO_LEFT);
       } else if (g.phase === "fork") {
         const [village, woods] = Game.boardOf(g)[me.pos].paths;
@@ -728,6 +765,7 @@
       if (market) $("market").innerHTML = `<button data-market="" aria-label="ปิด">✕</button>${market === "shop" ? shopPanel(g, me) : targetPanel(g, market)}`;
     }
 
+    const crackNote = (g, pos) => (Game.isCracked(g, pos) ? ` <span class="cracked">🧊 ร้าวแล้ว จะจมรอบที่ ${Game.sinkRound(g)}</span>` : "");
     function specialNote(t) {
       return {
         fork: "ทางป่า 8 ก้าวถึงทางออก ทางหมู่บ้าน 16 ก้าว · ลัดป่าแล้วรอบนั้นรับเงินครบรอบครึ่งเดียว",
@@ -754,7 +792,7 @@
         ? [["build", "สร้าง"], ["sell", "ขายสิ่งปลูกสร้าง"], ["mortgage", "จำนอง"], ["redeem", "ซื้อคืน"]]
           .map(([type, label]) => button({ type, pos: selected }, label)).join("")
         : "";
-      $("detail").innerHTML = `<button class="close">✕</button><b>${t.name}</b><br>${info}<div>${manage}</div>`;
+      $("detail").innerHTML = `<button class="close">✕</button><b>${t.name}</b>${Game.isSunk(g, selected) ? ' <span class="cracked">🌊 จมไปแล้ว</span>' : crackNote(g, selected)}<br>${info}<div>${manage}</div>`;
     }
 
     function renderHud() {
@@ -769,6 +807,7 @@
     }
 
     window.addEventListener("money-fall", () => Sfx.play("coins"));
+    window.addEventListener("floe-sink", () => Sfx.play("floe"));
     window.addEventListener("token-hop", () => Sfx.play("hop"));
     window.addEventListener("landed", ({ detail: pos }) => {
       const g = view.game, t = Game.boardOf(g)[pos], owner = g.owner[pos];
@@ -819,6 +858,8 @@
       else if (d.pos !== undefined) pick(Number(d.pos));
       else if (d.takeover !== undefined) session.takeover(Number(d.takeover));
       else if (d.kick !== undefined) session.kick(Number(d.kick));
+      else if (d.preview !== undefined) showMap(d.preview || null);
+      else if (d.map) { session.setSize(d.map); showMap(null); }
       else if (d.character !== undefined) session.pick(Number(d.character));
       else if (el.classList.contains("close")) { selected = null; scene.select(null); $("detail").hidden = true; }
       else if (d.mute) session.mute(Number(d.mute), !voice.muted[d.mute]);
@@ -838,7 +879,7 @@
       else if (el.id === "fast") session.setFast(!view.fast);
       else if (el.id === "join") { const code = Net.cleanCode($("code").value); if (code) join(code); }
       else if (el.id === "resume") host(Net.cleanCode(new URLSearchParams(location.search).get("room")));
-      else if (["start", "again", "winAgain"].includes(el.id)) session.start(Number($("rounds").value), Number($("limit").value), $("size").value);
+      else if (["start", "again", "winAgain"].includes(el.id)) session.start(Number($("rounds").value), Number($("limit").value));
       else if (el.id === "relink") session.reconnect();
       else if (el.id === "copy") copyLink();
       else if (el.id === "sound" || el.id === "music") { Sfx.toggle(el.id); labelAudio(); }
@@ -849,6 +890,8 @@
       }
     });
 
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") showMap(null); });
+    $("mapView").addEventListener("click", (e) => { if (e.target.tagName === "IMG") showMap(null); });
     $("botLevel").addEventListener("change", (e) => session.setBotLevel(e.target.value));
     $("chatForm").addEventListener("submit", (e) => {
       e.preventDefault();

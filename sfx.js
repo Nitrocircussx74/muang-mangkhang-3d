@@ -20,6 +20,10 @@
   SOUNDS.bankrupt = SOUNDS.lost = SOUNDS.jail;
   SOUNDS.chat = [[1175, 0, 0.07, "sine", 0.7], [1568, 0.07, 0.12, "sine", 0.7]];
   SOUNDS.slip = [[1400, 0, 0.08, "square", 0.5], [900, 0.1, 0.16, "triangle"], [500, 0.24, 0.3, "triangle"]];
+  SOUNDS.crack = [[2100, 0, 0.04, "square", 0.6], [1500, 0.07, 0.04, "square", 0.6], [2400, 0.2, 0.05, "square", 0.5]];
+  SOUNDS.floe = [...SOUNDS.crack, [1700, 0.4, 0.05, "square", 0.6], [420, 1.1, 0.18, "triangle"], [260, 1.24, 0.24, "triangle"], [140, 1.42, 0.4, "triangle"]];
+  SOUNDS.splash = SOUNDS.pay;
+  SOUNDS.refund = SOUNDS.gain;
   SOUNDS.fanfare = [[523, 0, 0.16], [523, 0.17, 0.12], [523, 0.3, 0.12], [698, 0.43, 0.4], [659, 0.85, 0.16], [698, 1.02, 0.16], [784, 1.19, 0.4], [880, 1.62, 0.16],
     [988, 1.79, 0.16], [1046, 1.96, 1.1], [659, 1.96, 1.1, "triangle", 0.7], [784, 1.96, 1.1, "triangle", 0.7], [262, 1.96, 1.1, "triangle"]];
   SOUNDS.coins = Array.from({ length: 14 }, (_, i) => [1900 + ((i * 7) % 5) * 260, 0.35 + i * 0.09, 0.09, "triangle", 0.5]);

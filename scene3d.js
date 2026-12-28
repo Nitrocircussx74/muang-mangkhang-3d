@@ -7,20 +7,25 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 const Game = window.Game;
 const COLORS = [0xff5a3c, 0x2f9bff, 0x21c07a, 0xb15cff, 0xffd23f, 0xff5fc0];
 const CORNER = 1.6, TOP = 0.24, FULL_HALF = CORNER + 4.5;
-let PER = 10, HALF = FULL_HALF, OUTER = 40;
+const LAKE_RADIUS = 5.7;
+let PER = 10, HALF = FULL_HALF, OUTER = 40, round = false;
 const ICONS = { go: "🎅", station: "🚂", utility: "💡", chance: "🎁", fund: "🧦", tax: "🪵", jail: "🌨", park: "☕", gotojail: "🌪",
   fork: "🪧", exit: "🏞", wolf: "🐺", chest: "💰", ice: "🧊", lost: "🌲" };
 const SNOW = 0xf6faff, GOLD = 0xf2c14e, RED = 0xc8283c, GREEN = 0x1f8a4c, COOKIE = 0xb5713a, WOOD = 0x6b4226, COAL = 0x1c1f2a;
 const BULBS = [0xff4a4a, 0x4dff8a, 0xffd35a, 0x6cc4ff];
 const TREE = { x: 0, z: -1.1, radius: 1.1, height: 2.5 };
 const IDLE_YAW = -Math.PI / 2 + 0.55; // หันหน้าเฉียงเข้าหากล้องตอนยืนพัก
-const STEP_MS = 300, STRIDE_MS = 380;
+const STEP_MS = 300, STRIDE_MS = 380, GAP = 1.6;
 const SNOWFLAKES = 450, SNOW_AREA = 28, SNOW_TOP = 13;
 const CALM = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const FONT = '"Noto Sans Thai", "Sukhumvit Set", system-ui, sans-serif';
 
 // ---------- ตำแหน่งช่อง ----------
 function place(i) {
+  if (round) {
+    const angle = (i / OUTER) * Math.PI * 2;
+    return { x: -Math.sin(angle) * LAKE_RADIUS, z: Math.cos(angle) * LAKE_RADIUS, rot: -angle, corner: false };
+  }
   if (i >= OUTER) return { x: i - OUTER - (PER - 2) / 2, z: 0, rot: 0, corner: false, lane: true };
   const side = Math.floor(i / PER), k = i % PER, d = HALF - CORNER / 2;
   const along = k === 0 ? d : HALF - CORNER - (k - 0.5);
@@ -524,6 +529,61 @@ const faceUp = (n, yaw) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vec
   .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(UPRIGHT[n][0], 0, UPRIGHT[n][1])));
 
 // ---------- ฉาก ----------
+const SHORE = LAKE_RADIUS + 1.35;
+const floeIce = mat(0xcfeaff, { roughness: 0.25, metalness: 0.05 });
+function floe(i) {
+  const shape = new THREE.Shape(Array.from({ length: 11 }, (_, k) => {
+    const a = (k / 11) * Math.PI * 2, wobble = 1 + Math.sin(i * 7.3 + k * 2.9) * 0.06;
+    const w = 0.56 / Math.max(Math.abs(Math.cos(a)), 0.62), d = 0.9 / Math.max(Math.abs(Math.sin(a)), 0.72);
+    return new THREE.Vector2(Math.cos(a) * w * wobble, Math.sin(a) * d * wobble);
+  }));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.14, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 1 });
+  const m = mesh(geo.rotateX(-Math.PI / 2), floeIce, 0, -0.13);
+  return m;
+}
+const crackTexture = () => once("crack", () => canvasTexture(256, 416, (ctx) => {
+  ctx.strokeStyle = "#ff8a1f"; ctx.lineWidth = 16; ctx.strokeRect(8, 8, 240, 400);
+  const lines = [[[128, 190], [96, 120], [120, 70], [84, 0]], [[128, 190], [190, 150], [206, 90], [256, 62]], [[128, 190], [170, 262], [150, 330], [196, 416]],
+    [[128, 190], [60, 226], [44, 300], [0, 330]], [[96, 120], [40, 110], [0, 140]], [[170, 262], [222, 270], [256, 250]]];
+  [["#ffffff", 15], ["#0d3a66", 8]].forEach(([color, width]) => {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = "round";
+    lines.forEach((points) => { ctx.beginPath(); points.forEach(([x, y], n) => (n ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); });
+  });
+}));
+function crackMark() {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.88, CORNER - 0.04), once("crackPaint", () => new THREE.MeshBasicMaterial({ map: crackTexture(), transparent: true, depthWrite: false })));
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = TOP / 2 + 0.006;
+  m.visible = false;
+  return m;
+}
+function frozenLake() {
+  const g = new THREE.Group();
+  const water = mesh(new THREE.CircleGeometry(SHORE, 72), mat(0x0f4f7d, { roughness: 0.12, metalness: 0.35 }), 0, 0.03);
+  water.rotation.x = -Math.PI / 2;
+  water.castShadow = false;
+  const bank = mesh(new THREE.TorusGeometry(SHORE + 0.12, 0.2, 10, 72), mat(SNOW, { roughness: 0.9 }), 0, 0);
+  bank.rotation.x = -Math.PI / 2;
+  const ice = canvasTexture(1024, 1024, (ctx) => {
+    const shade = ctx.createRadialGradient(512, 480, 60, 512, 512, 520);
+    shade.addColorStop(0, "#5fa9dc"); shade.addColorStop(0.75, "#2b6aa8"); shade.addColorStop(1, "#d9f0ff");
+    ctx.fillStyle = shade; ctx.fillRect(0, 0, 1024, 1024);
+    ctx.strokeStyle = "#ffffff55";
+    [[250, 330, 60], [780, 330, 66], [180, 560, 44], [850, 570, 48], [400, 150, 36], [640, 150, 40]].forEach((f) => snowflake(ctx, ...f));
+    ctx.lineWidth = 3;
+    [[120, 420, 300, 700, 260, 840], [900, 440, 720, 640, 790, 830], [420, 40, 500, 200, 470, 300]].forEach(([a, b, c, d, e, f]) => { ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.lineTo(e, f); ctx.stroke(); });
+    ctx.textAlign = "center"; ctx.fillStyle = "#fff3c4"; ctx.shadowColor = "#0a2c52"; ctx.shadowBlur = 16;
+    fitText(ctx, "ทะเลสาบน้ำแข็ง", 512, 850, 600, 96, 800);
+    ctx.fillStyle = "#ffffff"; ctx.font = `600 30px ${FONT}`; ctx.fillText("FROZEN LAKE", 512, 905);
+  });
+  const island = mesh(new THREE.CylinderGeometry(4.35, 4.5, 0.1, 40), [floeIce, mat(0xffffff, { map: ice, roughness: 0.4 }), floeIce], 0, 0.05);
+  island.rotation.y = Math.PI / 2;
+  island.castShadow = false;
+  g.add(water, bank, island);
+  g.visible = false;
+  return g;
+}
+
 function create(container, onPick) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -584,6 +644,9 @@ function create(container, onPick) {
   ], 0.02);
   scene.add(tree.group, snow.points, gifts, woods);
 
+  const lake = frozenLake();
+  scene.add(lake);
+
   // ช่องและไฟขอบ สร้างใหม่เมื่อเปลี่ยนขนาดกระดาน
   const side = mat(0xe4eefb);
   const dice = [die("#cf1f35"), die("#12843f")];
@@ -592,9 +655,12 @@ function create(container, onPick) {
   let board = null, tiles = [], rimLights = [], diceZ = 1.2;
   function buildBoard(next) {
     board = next;
+    round = next === Game.LAKE;
     OUTER = next.find((t) => t.paths)?.paths[1] ?? next.length;
     PER = OUTER / 4;
-    HALF = CORNER + (PER - 1) / 2;
+    HALF = round ? LAKE_RADIUS + CORNER / 2 : CORNER + (PER - 1) / 2;
+    lake.visible = round;
+    base.visible = plate.visible = !round;
     tiles.forEach(({ tile, top }) => { scene.remove(tile); top.map.dispose(); });
     if (rimLights.length) scene.remove(...rimLights);
     const grow = (HALF * 2 + 0.5) / (FULL_HALF * 2 + 0.5);
@@ -610,13 +676,14 @@ function create(container, onPick) {
     trunk.z = TREE.z + back;
     diceSpot.z = diceZ + 0.2;
     const edge = HALF + 0.17, along = Array.from({ length: 24 }, (_, i) => -edge + (i * edge) / 12);
-    rimLights = bulbs([[1, 0], [0, 1], [-1, 0], [0, -1]].flatMap(([c, d]) => along.map((a) => [a * c + edge * d, 0.05, a * d - edge * c])), 0.06);
+    rimLights = bulbs(round ? Array.from({ length: 72 }, (_, i) => [Math.sin((i * Math.PI) / 36) * SHORE, 0.16, Math.cos((i * Math.PI) / 36) * SHORE]) : [[1, 0], [0, 1], [-1, 0], [0, -1]].flatMap(([c, d]) => along.map((a) => [a * c + edge * d, 0.05, a * d - edge * c])), 0.06);
     scene.add(...rimLights);
     tiles = next.map((t, i) => {
       const p = place(i);
       const top = mat(0xffffff, { map: tileTexture(t, p), roughness: 0.65, metalness: 0 });
-      const tile = mesh(new THREE.BoxGeometry(p.corner ? CORNER - 0.04 : 0.96, TOP, CORNER - 0.04),
+      const tile = mesh(new THREE.BoxGeometry(p.corner ? CORNER - 0.04 : round ? 0.88 : 0.96, TOP, CORNER - 0.04),
         [side, side, top, side, side, side], p.x, TOP / 2, p.z);
+      tile.rotation.order = "YXZ";
       tile.rotation.y = p.rot;
       tile.userData.pos = i;
       const owner = mesh(box(p.corner ? 1 : 0.8, 0.1, 0.16), mat(0xffffff, { metalness: 0.4 }), 0, TOP / 2 + 0.04, CORNER / 2 + 0.1);
@@ -625,8 +692,13 @@ function create(container, onPick) {
       buildings.position.set(0, TOP / 2, -0.59);
       buildings.scale.set(1.2, 1.7, 1.45);
       tile.add(owner, buildings);
+      let crack = null;
+      if (round) {
+        crack = crackMark();
+        tile.add(floe(i), crack);
+      }
       scene.add(tile);
-      return { tile, top, owner, buildings, level: 0 };
+      return { tile, top, owner, buildings, crack, level: 0 };
     });
   }
   buildBoard(Game.BOARD);
@@ -708,14 +780,16 @@ function create(container, onPick) {
   }
   const heading = (from, to) => Math.atan2(from.z - to.z, to.x - from.x);
   const turned = (from, to, p) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * p;
-  function snowPuff({ x, z }) {
-    const bits = Array.from({ length: 3 }, () => {
-      const bit = new THREE.Mesh(PUFF, puffSnow), angle = Math.random() * Math.PI * 2;
+  const SNOW_PUFF = { count: 3, paint: puffSnow, spread: 0.24, rise: 0.13, size: 0.6, ms: 420, floor: TOP + 0.03 };
+  const WATER_SPLASH = { count: 16, paint: mat(0xa9dcff, { roughness: 0.2 }), spread: 0.55, rise: 1.1, size: 1, ms: 800, floor: 0.05 };
+  function snowPuff({ x, z }, { count, paint, spread, rise, size: scale, ms, floor } = SNOW_PUFF) {
+    const bits = Array.from({ length: count }, () => {
+      const bit = new THREE.Mesh(PUFF, paint), angle = Math.random() * Math.PI * 2;
       scene.add(bit);
-      return { bit, dx: Math.cos(angle) * 0.24, dz: Math.sin(angle) * 0.24, big: 0.6 + Math.random() * 0.6 };
+      return { bit, dx: Math.cos(angle) * spread, dz: Math.sin(angle) * spread, big: scale + Math.random() * 0.6 };
     });
-    tween(420, (p) => bits.forEach(({ bit, dx, dz, big }) => {
-      bit.position.set(x + dx * (0.7 + p), TOP + 0.03 + Math.sin(Math.PI * p) * 0.13, z + dz * (0.7 + p));
+    tween(ms, (p) => bits.forEach(({ bit, dx, dz, big }) => {
+      bit.position.set(x + dx * (0.7 + p), floor + Math.sin(Math.PI * p) * rise * (big / (scale + 0.3)), z + dz * (0.7 + p));
       bit.scale.setScalar(Math.max(0.001, Math.sin(Math.PI * (0.2 + 0.8 * p)) * big));
     })).then(() => scene.remove(...bits.map((b) => b.bit)));
   }
@@ -727,6 +801,7 @@ function create(container, onPick) {
     await tween(stops.length * stepMs, (p) => {
       const way = p * stops.length, leg = Math.min(stops.length - 1, Math.floor(way)), along = way - leg;
       token.position.lerpVectors(points[leg], points[leg + 1], along);
+      if (round && points[leg].distanceTo(points[leg + 1]) > GAP) token.position.y += Math.sin(Math.PI * along) * 0.6;
       token.rotation.y = turned(yaws[leg], yaws[leg + 1], THREE.MathUtils.smoothstep(along, 0, 0.5));
       if (Math.floor(way) > reached) { reached = Math.floor(way); window.dispatchEvent(new Event("token-hop")); }
       if (CALM) return;
@@ -762,7 +837,8 @@ function create(container, onPick) {
     if (last === to) return;
     if (inJail && board[to].type === "jail") return fling(token, spot(state, id, to), 800, 3);
     if (board[last].slip === to) return fling(token, spot(state, id, to), 900, 0.15);
-    await steps(Array.from({ length: (to - last + OUTER) % OUTER }, (_, n) => (last + n + 1) % OUTER));
+    if (state.sunk?.includes(last)) return;
+    await steps(Array.from({ length: (to - last + OUTER) % OUTER }, (_, n) => (last + n + 1) % OUTER).filter((pos) => tiles[pos].tile.visible));
   }
   const COIN = new THREE.CylinderGeometry(0.1, 0.1, 0.03, 18), NOTE = new THREE.BoxGeometry(0.36, 0.012, 0.18);
   const cash = {
@@ -944,7 +1020,44 @@ function create(container, onPick) {
     if (animate && grew && fresh) tween(900, (p) => fresh.scale.setScalar(Math.max(0.01, elastic(p))));
   }
 
+  function setFloes(state) {
+    tiles.forEach(({ tile, crack }, i) => {
+      if (!crack) return;
+      tile.visible = !state.sunk.includes(i);
+      crack.visible = state.cracked.includes(i);
+      tile.position.y = TOP / 2;
+      tile.rotation.x = tile.rotation.z = 0;
+    });
+  }
+  async function sinkFloes(state) {
+    const sinking = (state.sunk || []).filter((pos) => tiles[pos].tile.visible);
+    if (!sinking.length || CALM || document.hidden) return;
+    const wet = state.players.filter((p) => !p.bankrupt && sinking.some((pos) => Math.hypot(tokens[p.id].position.x - place(pos).x, tokens[p.id].position.z - place(pos).z) < 0.75));
+    followed = null;
+    turnRing.visible = marker.visible = false;
+    if (follow) await resetCamera();
+    window.dispatchEvent(new Event("floe-sink"));
+    let splashed = false;
+    await tween(1900, (p) => {
+      const shake = p < 0.35 ? Math.sin(p * 130) * 0.05 : 0, fall = Math.max(0, (p - 0.35) / 0.65);
+      const depth = fall * fall * 1.1;
+      sinking.forEach((pos, n) => {
+        const { tile } = tiles[pos];
+        tile.rotation.z = shake + fall * (n % 2 ? 0.55 : -0.55);
+        tile.rotation.x = fall * 0.35;
+        tile.position.y = TOP / 2 - depth;
+      });
+      wet.forEach(({ id }) => {
+        tokens[id].position.y = TOP - depth;
+        tokens[id].userData.startle(p * 60, Math.min(1, p * 4));
+      });
+      if (p > 0.6 && !splashed) { splashed = true; sinking.forEach((pos) => snowPuff(place(pos), WATER_SPLASH)); }
+    });
+    sinking.forEach((pos) => { tiles[pos].tile.visible = false; });
+    await Promise.all(wet.map(({ id, pos }) => fling(tokens[id], spot(state, id, pos), 800, 1.3)));
+  }
   function settle(state, animate) {
+    setFloes(state);
     tiles.forEach((tile, i) => {
       const o = state.owner[i];
       tile.owner.visible = o !== undefined;
@@ -1011,6 +1124,7 @@ function create(container, onPick) {
       if (rolled && follow && followed === null) await resetCamera(); // ทอยแล้วไม่ได้เดิน
     } else dice.forEach((d, i) => d.quaternion.copy(faceUp(state.dice[i], i)));
     const moved = followed !== null;
+    if (pending <= 2 && !skipping) await sinkFloes(state);
     const fallen = CALM || document.hidden ? [] : state.players.filter((p) => p.bankrupt && !before.players[p.id].bankrupt);
     const back = [camera.position.clone(), controls.target.clone()];
     for (const p of fallen) await goBroke(state, p.id);
@@ -1044,6 +1158,7 @@ function create(container, onPick) {
     if (!CALM) tree.star.rotation.y = Math.sin(now / 1400) * 0.5;
     fadeTree();
     tokens.forEach(faceCamera);
+    if (round && !CALM) tiles.forEach(({ tile, crack }, i) => { if (crack?.visible && tile.position.y === TOP / 2) tile.rotation.z = Math.sin(now / 90 + i) * 0.018; });
   }
 
   // ---------- วาด ----------
@@ -1081,7 +1196,7 @@ function create(container, onPick) {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
     const r = renderer.domElement.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-    const hit = ray.intersectObjects(tiles.map((t) => t.tile), false)[0];
+    const hit = ray.intersectObjects(tiles.map((t) => t.tile).filter((t) => t.visible), false)[0];
     if (hit) onPick(hit.object.userData.pos);
   });
 
