@@ -31,7 +31,7 @@
 
 ```bash
 python3 -m http.server 8080   # เปิด http://localhost:8080 (เปิดไฟล์ตรงๆ ไม่ได้ เพราะใช้ ES module)
-node test.js                  # ทดสอบกติกา
+node --test                   # ทดสอบทั้งหมด
 ```
 
 ## ขึ้นเว็บฟรี
