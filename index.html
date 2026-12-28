@@ -635,7 +635,7 @@
         return;
       }
       const WHAT = { roll: "ทอยเต๋า", gift: "สุ่มของขวัญ", takeover: "ซื้อต่อหรือไม่", fork: "เลือกทาง", buy: "ตัดสินใจซื้อ", auction: "ประมูล", debt: "หาเงินใช้หนี้", end: "จบเทิร์น" };
-      $("turnInfo").innerHTML = `<span>${who === view.you ? "ถึงคุณแล้ว: " : "รอ " + esc(g.players[who].name) + ": "}${WHAT[g.phase]}</span><span class="sep"> · </span><span class="round">รอบ ${g.round}${g.maxRounds ? "/" + g.maxRounds : ""} · ค่าผ่านทาง x${Game.tollRate(g)}</span>`;
+      $("turnInfo").innerHTML = `<span>${who === view.you ? "ถึงคุณแล้ว: " : "รอ " + esc(g.players[who].name) + ": "}${g.phase === "roll" && g.players[who].inJail ? "จ่ายออกจากพายุ" : WHAT[g.phase]}</span><span class="sep"> · </span><span class="round">รอบ ${g.round}${g.maxRounds ? "/" + g.maxRounds : ""} · ค่าผ่านทาง x${Game.tollRate(g)}</span>`;
       let html = "";
       if (g.phase === "auction") {
         const a = g.auction;
@@ -644,8 +644,7 @@
       if (g.phase === "debt" && who !== view.you) html += `<p>${esc(g.players[who].name)} ต้องจ่าย ฿${g.debts[0].amount} (${esc(g.debts[0].reason)})</p>`;
       if (who !== view.you) { $("actions").innerHTML = html + '<p class="watch">👀 โหมดดู</p>'; return; }
       if (g.phase === "roll") {
-        html += button({ type: "roll" }, "🎲 ทอยเต๋า", 'class="primary"');
-        if (me.inJail) html += button({ type: "payJail" }, "จ่าย ฿" + Game.JAIL_FINE) + button({ type: "useCard" }, "ใช้ผ้าห่มวิเศษ");
+        html += me.inJail ? stormPanel(g, me) : button({ type: "roll" }, "🎲 ทอยเต๋า", 'class="primary"');
         html += marketButtons(g, me);
       } else if (g.phase === "buy") {
         const t = Game.boardOf(g)[me.pos];
@@ -678,6 +677,17 @@
       if (redeems) html += `<div class="builds">${redeems}</div>`;
       $("actions").innerHTML = html;
       tickClock();
+    }
+
+    function stormPanel(g, me) {
+      const fine = Game.JAIL_FINE, loan = { type: "borrow", amount: Game.LOANS[0] };
+      const broke = !Game.canRaise(g, me.id, fine), rescue = broke && Game.can(g, me.id, loan);
+      const note = rescue ? "เงินไม่พอ กู้ก่อน ไม่งั้นล้มละลาย" : broke ? "เงินไม่พอและไม่มีอะไรขาย จ่ายแล้วล้มละลาย"
+        : me.cash < fine ? "เงินไม่พอ กดจ่ายแล้วเลือกขายหรือจำนอง" : "จ่ายก่อนถึงจะทอยเต๋าได้";
+      return `<p>❄️ ติดพายุหิมะ · ${note}</p>` +
+        (rescue ? button(loan, `🏦 กู้ ฿${loan.amount}`, 'class="primary"') : "") +
+        button({ type: "payJail" }, `จ่าย ฿${fine}`, rescue ? "" : 'class="primary"') +
+        (me.jailCards ? button({ type: "useCard" }, "🧣 ใช้ผ้าห่มวิเศษ") : "");
     }
 
     const USABLE = { dice: "useDice", sign: "useSign", snow: "useSnow" };

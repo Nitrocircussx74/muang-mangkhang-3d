@@ -350,9 +350,6 @@ assert(passed(s) && s.players[0].skip === 1);
 // ทอยเบิ้ลแล้วเจอทางแยก เลือกเสร็จยังได้ทอยต่อ
 s = take(rollAt(8, [3, 3]), 32);
 assert(s.players[0].pos === 33 && s.phase === "gift" && s.again);
-// ออกจากพายุรอบที่ 3 แล้วเจอทางแยก
-s = rollAt(8, [2, 3], (g) => { g.players[0].inJail = true; g.players[0].jailTries = 2; });
-assert(s.phase === "fork" && s.steps === 1 && s.players[0].cash === 1450);
 // ติดพายุส่งไปช่อง 8
 s = rollAt(21, [1, 2]);
 assert(s.players[0].inJail && s.players[0].pos === 8);

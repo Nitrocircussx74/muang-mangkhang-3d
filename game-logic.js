@@ -131,13 +131,13 @@
     const characters = assignCharacters(opts.characters || [], names.length);
     return {
       players: names.map((name, id) => ({
-        id, name, character: characters[id], cash: START_CASH, pos: 0, inJail: false, jailTries: 0, jailCards: 0, bankrupt: false, laps: 0, skip: 0, shortcut: false,
+        id, name, character: characters[id], cash: START_CASH, pos: 0, inJail: false, jailCards: 0, bankrupt: false, laps: 0, skip: 0, shortcut: false,
         loan: null, items: [], snowed: false,
       })),
       owner: {}, houses: {}, mortgaged: {}, houseBank: 32, hotelBank: 12,
       turn: 0, round: 1, maxRounds: opts.maxRounds || 0,
       phase: "roll", dice: [1, 1], rollSeq: 0, doubles: 0, again: false,
-      debts: [], pendingMove: 0, auction: null, winner: null, version: 0, built: false, landed: false, events: [],
+      debts: [], auction: null, winner: null, version: 0, built: false, landed: false, events: [],
       shopped: false, signs: {}, magic: false,
       gift: null, offer: null, size: BOARDS[opts.size] ? opts.size : "large", steps: 0, walk: null,
       decks: { fund: shuffle(FUND.length, rng) },
@@ -240,8 +240,8 @@
     if (!a || actor(s) !== id) return false;
     const p = s.players[id];
     switch (a.type) {
-      case "roll": return s.phase === "roll";
-      case "payJail": return s.phase === "roll" && p.inJail && p.cash >= JAIL_FINE;
+      case "roll": return s.phase === "roll" && !p.inJail;
+      case "payJail": return s.phase === "roll" && p.inJail;
       case "spin": return s.phase === "gift";
       case "takeover": return s.phase === "takeover" && p.cash >= takeoverPrice(s, s.offer);
       case "skip": return s.phase === "takeover";
@@ -276,7 +276,7 @@
   };
 
   function goToJail(s, p) {
-    p.pos = boardOf(s).findIndex((t) => t.type === "jail"); p.inJail = true; p.jailTries = 0; s.again = false;
+    p.pos = boardOf(s).findIndex((t) => t.type === "jail"); p.inJail = true; s.again = false;
     say(s, p.name + " ติดพายุหิมะ");
     announce(s, "jail", p.name + " ติดพายุหิมะ");
   }
@@ -301,17 +301,11 @@
       announce(s, "pay", paid);
       s.debts.shift();
     }
-    if (s.pendingMove) { // พ้นคุกแบบจ่ายค่าปรับรอบที่ 3 แล้วค่อยเดิน
-      const steps = s.pendingMove;
-      s.pendingMove = 0;
-      moveBy(s, s.players[s.turn], steps, rng);
-    } else {
-      if (s.phase === "debt") {
-        if (s.landed) afterMove(s);
-        else s.phase = "roll"; // หนี้เงินกู้หักก่อนทอย จ่ายแล้วยังได้เล่นตานี้
-      }
-      offerTakeover(s);
+    if (s.phase === "debt") {
+      if (s.landed) afterMove(s);
+      else s.phase = "roll"; // หนี้ก่อนทอย (เงินกู้ ค่าปรับพายุ) จ่ายแล้วยังได้เล่นตานี้
     }
+    offerTakeover(s);
   }
 
   /** จ่ายค่าผ่านทางแล้วยังมีเงินพอ = ถามว่าจะซื้อต่อไหม ยกเว้นช่องที่มีโรงแรม */
@@ -365,7 +359,11 @@
     afterMove(s);
     if (isDeed(s, p.pos)) {
       const o = s.owner[p.pos];
-      if (o === undefined) s.phase = "buy";
+      if (o === undefined && p.cash >= t.price) s.phase = "buy";
+      else if (o === undefined) {
+        const text = p.name + " เงินไม่พอซื้อ " + t.name + " ราคา ฿" + t.price;
+        say(s, text); announce(s, "nocash", text);
+      }
       else if (o !== p.id && !s.mortgaged[p.pos]) {
         collectRent(s, p, o, t);
         s.offer = p.pos;
@@ -455,15 +453,6 @@
     const double = d[0] === d[1], sum = d[0] + d[1];
     s.dice = d; s.rollSeq += 1; s.magic = false;
     say(s, p.name + " ทอยได้ " + d[0] + " + " + d[1]);
-    if (p.inJail) {
-      s.again = false;
-      if (double) { p.inJail = false; say(s, p.name + " ทอยเบิ้ล พ้นพายุหิมะ"); return moveBy(s, p, sum, rng); }
-      p.jailTries += 1;
-      if (p.jailTries < 3) { s.phase = "end"; return; }
-      p.inJail = false; s.pendingMove = sum;
-      charge(s, p.id, null, JAIL_FINE, "ค่าปรับพ้นพายุหิมะ");
-      return settle(s, rng);
-    }
     s.doubles = double ? s.doubles + 1 : 0;
     s.again = double;
     if (s.doubles === 3) { say(s, "ทอยเบิ้ล 3 ครั้งติด"); goToJail(s, p); s.phase = "end"; return; }
@@ -535,7 +524,6 @@
     say(s, p.name + " ล้มละลาย" + (heir ? " ทรัพย์สินตกเป็นของ " + heir.name : " ทรัพย์สินคืนธนาคาร"));
     if (checkWinner(s)) return;
     if (id === s.turn) {
-      s.pendingMove = 0;
       s.again = false;
     }
     settle(s, rng);
@@ -546,7 +534,7 @@
     .sort((a, b) => (b.out === a.out ? b.worth - a.worth : b.out - a.out))
     .map(({ id, worth }) => ({ id, worth }));
   function declareWinner(s, id, why) {
-    s.winner = id; s.phase = "over"; s.debts = []; s.auction = null; s.pendingMove = 0;
+    s.winner = id; s.phase = "over"; s.debts = []; s.auction = null;
     say(s, "🏆 " + s.players[id].name + " ชนะ" + why);
     announce(s, "win", "🏆 " + s.players[id].name + " ชนะ" + why, { by: id, why: alive(s).length === 1 ? "last" : "worth", ranking: ranking(s) });
   }
@@ -610,7 +598,7 @@
         break;
       }
       case "skip": s.offer = null; afterMove(s); break;
-      case "payJail": p.cash -= JAIL_FINE; p.inJail = false; say(s, p.name + " จ่ายค่าปรับพ้นพายุหิมะ"); break;
+      case "payJail": p.inJail = false; charge(s, p.id, null, JAIL_FINE, "ค่าปรับพ้นพายุหิมะ"); settle(s, rng); break;
       case "useCard": p.jailCards -= 1; p.inJail = false; say(s, p.name + " ใช้ผ้าห่มวิเศษ"); break;
       case "buy":
         buy(s, p, !!action.house);
@@ -713,7 +701,15 @@
     const extra = pick(p.loan && p.cash - p.loan.due >= 300 && { type: "repay" }, p.cash < 120 && mine.length > 2 && { type: "borrow", amount: 200 },
       p.cash - itemPrice(s, wish.item) >= 500 && !itemsOf(p).includes(wish.item) && wish);
     if (extra) return extra;
-    return pick({ type: "useCard" }, p.cash > 400 && { type: "payJail" }) || { type: "roll" };
+    return p.inJail ? leaveStorm(s) : { type: "roll" };
+  }
+
+  const canRaise = (s, id, amount) => raisable(s, id) >= amount;
+  /** ใช้ผ้าห่มก่อน จ่ายเงิน และกู้เฉพาะเมื่อขายหรือจำนองแล้วยังไม่พอ */
+  function leaveStorm(s) {
+    const id = actor(s), borrow = { type: "borrow", amount: LOANS[0] };
+    if (can(s, id, { type: "useCard" })) return { type: "useCard" };
+    return !canRaise(s, id, JAIL_FINE) && can(s, id, borrow) ? borrow : { type: "payJail" };
   }
 
   function botItem(s, p, mine) {
@@ -736,12 +732,13 @@
   function timeoutAction(s) {
     if (s.phase === "debt") return botAction(s);
     if (s.phase === "fork") return { type: "path", to: boardOf(s)[s.players[s.turn].pos].paths[0] };
+    if (s.phase === "roll" && s.players[s.turn].inJail) return leaveStorm(s);
     const type = { roll: "roll", gift: "spin", takeover: "skip", buy: "decline", auction: "pass", end: "endTurn" }[s.phase];
     return type ? { type } : null;
   }
 
   const Game = {
-    BOARD, boardOf, HOTEL, GROUPS, GIFTS, JAIL_FINE, salaryFor, nextSalary, assignCharacters, createGame, apply, can, actor, botAction, timeoutAction,
+    BOARD, boardOf, HOTEL, GROUPS, GIFTS, JAIL_FINE, salaryFor, nextSalary, assignCharacters, createGame, apply, can, actor, botAction, timeoutAction, leaveStorm, canRaise,
     rent, tollRate, owned, level, netWorth, raisable, redeemCost, takeoverPrice, priceWithHouse, isDeed,
     ITEMS, itemPrice, MAX_ITEMS, LOANS, LOAN_TURNS, loanDue, itemsOf, hasSign, beforeFirstRoll,
   };

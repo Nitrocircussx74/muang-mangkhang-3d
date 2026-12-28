@@ -3,7 +3,7 @@
   "use strict";
 
   const Game = typeof module !== "undefined" ? require("./game-logic.js") : root.Game;
-  const TUNING = { buyReserve: 0, houseReserve: 60, buildReserve: 60, takeoverReserve: 300, takeoverYield: 0.5, bidLimit: 1.5, shieldDanger: 400, redeemReserve: 100, payJailCash: 300, loanBelow: 200, signReserve: 500 };
+  const TUNING = { buyReserve: 0, houseReserve: 60, buildReserve: 60, takeoverReserve: 300, takeoverYield: 0.5, bidLimit: 1.5, shieldDanger: 400, redeemReserve: 100, loanBelow: 200, signReserve: 500 };
 
   const best = (list, score) => list.reduce((a, b) => (a === undefined || score(b) > score(a) ? b : a), undefined);
   const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
@@ -105,10 +105,8 @@
       p.loan && (p.loan.left <= 1 || p.cash - p.loan.due >= 800) && { type: "repay" },
       p.cash < tuning.loanBelow && { type: "borrow", amount: 500 },
       shop(s, id, p, mine, tuning),
-      { type: "useCard" },
-      p.cash >= tuning.payJailCash && { type: "payJail" },
     ].find(can);
-    return money || { type: "roll" };
+    return money || (p.inJail ? Game.leaveStorm(s) : { type: "roll" });
   }
 
   const BotHard = { action, TUNING };
