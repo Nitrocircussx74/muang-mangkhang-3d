@@ -3,18 +3,18 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { createProps, createFlag } from "./props.js";
 
-const { Game, Icons } = window;
+const { Game } = window;
 const COLORS = [0xff5a3c, 0x2f9bff, 0x21c07a, 0xb15cff, 0xffd23f, 0xff5fc0];
 const CORNER = 1.6, TOP = 0.24, FULL_HALF = CORNER + 4.5;
 const LAKE_RADIUS = 5.7;
 let PER = 10, HALF = FULL_HALF, OUTER = 40, round = false;
-const ICONS = { go: "santa", station: "train", utility: "bulb", chance: "gift", fund: "stocking", tax: "logs", jail: "cloud", park: "cocoa",
-  gotojail: "tornado", fork: "signpost", exit: "gate", wolf: "wolf", chest: "chest", ice: "ice", lost: "pine" };
 const SNOW = 0xf6faff, GOLD = 0xf2c14e, RED = 0xc8283c, GREEN = 0x1f8a4c, COOKIE = 0xb5713a, WOOD = 0x6b4226, COAL = 0x1c1f2a;
 const BULBS = [0xff4a4a, 0x4dff8a, 0xffd35a, 0x6cc4ff];
 const TREE = { x: 0, z: -1.1, radius: 1.1, height: 2.5 };
 const IDLE_YAW = -Math.PI / 2 + 0.55; // หันหน้าเฉียงเข้าหากล้องตอนยืนพัก
+const LAND_MS = 1100, STAND_Z = 0.26;
 const STEP_MS = 300, STRIDE_MS = 380, GAP = 1.6, BRISK = 0.6;
 const SNOWFLAKES = 450, SNOW_AREA = 28, SNOW_TOP = 13;
 const CALM = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -30,7 +30,7 @@ function place(i) {
   const side = Math.floor(i / PER), k = i % PER, d = HALF - CORNER / 2;
   const along = k === 0 ? d : HALF - CORNER - (k - 0.5);
   const [x, z] = [[along, d], [-d, along], [-along, -d], [d, -along]][side];
-  return { x, z, rot: [0, -Math.PI / 2, Math.PI, Math.PI / 2][side], corner: k === 0 };
+  return { x, z, rot: k === 0 ? 0 : [0, -Math.PI / 2, Math.PI, Math.PI / 2][side], corner: k === 0 };
 }
 
 // ---------- วัสดุและ texture ----------
@@ -78,7 +78,7 @@ function snowDrip(ctx, w, y) {
 const TEX_SCALE = 1.5; // วาดในพิกัด 256x416 แล้วขยายให้คม
 function tileTexture(t, { corner, lane }) {
   const w = corner ? 416 : 256, h = 416;
-  const tex = canvasTexture(w * TEX_SCALE, h * TEX_SCALE, (ctx) => {
+  return canvasTexture(w * TEX_SCALE, h * TEX_SCALE, (ctx) => {
     ctx.scale(TEX_SCALE, TEX_SCALE);
     const bg = ctx.createLinearGradient(0, 0, 0, h);
     bg.addColorStop(0, lane ? "#eefaf0" : "#ffffff"); bg.addColorStop(1, corner ? "#ffe9e4" : lane ? "#b9dfc4" : "#e3eefb");
@@ -89,8 +89,6 @@ function tileTexture(t, { corner, lane }) {
     if (t.type === "street") {
       ctx.fillStyle = Game.GROUPS[t.group].color; ctx.fillRect(0, 0, w, 100);
       snowDrip(ctx, w, 104);
-    } else {
-      Icons.draw(ctx, ICONS[t.type], w / 2, corner ? 124 : 104, corner ? 200 : 164, () => { tex.needsUpdate = true; });
     }
     ctx.strokeStyle = corner ? "#b3202e" : "#1c5a3c"; ctx.lineWidth = 7; ctx.strokeRect(3.5, 3.5, w - 7, h - 7);
     ctx.fillStyle = "#101a2e";
@@ -101,7 +99,6 @@ function tileTexture(t, { corner, lane }) {
     if (value) fitText(ctx, "฿" + value, w / 2, 340, w - 60, 52, 800);
     if (t.type === "go") fitText(ctx, "ครบรอบรับ ฿200–600", w / 2, 340, w - 40, 40, 800);
   });
-  return tex;
 }
 
 // ---------- โมเดล ----------
@@ -534,6 +531,14 @@ function die(color) {
 const faceUp = (n, yaw) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
   .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(UPRIGHT[n][0], 0, UPRIGHT[n][1])));
 
+function santaHost() {
+  const model = tokenModel({ id: 0, character: 5 });
+  model.children[0].visible = false;
+  return model;
+}
+const KIT = { THREE, RED, GREEN, WOOD, COAL, SIDES, painted, glow, mat, once, mesh, box, cyl, ball, pill, cone, torus, tube, extrude, sculpt, starGeometry, pineLayers, house, santa: santaHost };
+const PROPS = createProps(KIT);
+
 // ---------- ฉาก ----------
 const SHORE = LAKE_RADIUS + 1.35;
 const floeIce = mat(0xcfeaff, { roughness: 0.25, metalness: 0.05 });
@@ -667,7 +672,7 @@ function create(container, onPick) {
     HALF = round ? LAKE_RADIUS + CORNER / 2 : CORNER + (PER - 1) / 2;
     lake.visible = round;
     base.visible = plate.visible = !round;
-    tiles.forEach(({ tile, top }) => { scene.remove(tile); top.map.dispose(); });
+    tiles.forEach((t) => { scene.remove(t.tile); t.top.map.dispose(); setFlag(t); });
     if (rimLights.length) scene.remove(...rimLights);
     const grow = (HALF * 2 + 0.5) / (FULL_HALF * 2 + 0.5);
     base.scale.set(grow, 1, grow);
@@ -703,8 +708,17 @@ function create(container, onPick) {
         crack = crackMark();
         tile.add(floe(i), crack);
       }
+      const prop = PROPS[t.type]?.() ?? null;
+      if (prop) {
+        prop.size = p.corner ? 0.92 : 0.62;
+        prop.item.position.set(0, TOP / 2, p.corner ? -0.36 : -0.48);
+        prop.item.rotation.y = prop.yaw - p.rot;
+        prop.item.scale.setScalar(prop.size);
+        prop.idle(i * 370);
+        tile.add(prop.item);
+      }
       scene.add(tile);
-      return { tile, top, owner, buildings, crack, level: 0 };
+      return { tile, top, owner, buildings, crack, prop, flag: null, level: 0 };
     });
   }
   buildBoard(Game.BOARD);
@@ -774,7 +788,7 @@ function create(container, onPick) {
     const n = Math.max(0, here.indexOf(id));
     const dx = here.length > 1 ? (n % 2 ? 0.23 : -0.23) : 0;
     const rows = Math.ceil(here.length / 2);
-    const dz = (rows > 1 ? (Math.floor(n / 2) - (rows - 1) / 2) * 0.4 : 0) + 0.12;
+    const dz = (rows > 1 ? (Math.floor(n / 2) - (rows - 1) / 2) * 0.4 : 0) + STAND_Z - (rows > 2 ? 0.14 : 0);
     return new THREE.Vector3(dx, TOP, dz).applyAxisAngle(new THREE.Vector3(0, 1, 0), p.rot).add(new THREE.Vector3(p.x, 0, p.z));
   }
   /** จุดที่เดินผ่านช่อง ถ้ามีคนยืนอยู่ให้เบี่ยงไปขอบนอก */
@@ -799,7 +813,48 @@ function create(container, onPick) {
       bit.scale.setScalar(Math.max(0.001, Math.sin(Math.PI * (0.2 + 0.8 * p)) * big));
     })).then(() => scene.remove(...bits.map((b) => b.bit)));
   }
-  async function stroll(token, stops, stepMs) {
+  const PAPERS = [RED, GOLD, GREEN, 0x5ab4ff, 0xb15cff].map((color) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+  const PAPER = new THREE.PlaneGeometry(0.09, 0.06);
+  function paperBurst({ x, z }) {
+    const bits = Array.from({ length: 20 }, (_, i) => {
+      const item = new THREE.Mesh(PAPER, PAPERS[i % PAPERS.length]), angle = Math.random() * Math.PI * 2, far = 0.3 + Math.random() * 0.7;
+      scene.add(item);
+      return { item, dx: Math.cos(angle) * far, dz: Math.sin(angle) * far, up: 1 + Math.random() * 0.9, turn: Math.random() * 9 };
+    });
+    tween(LAND_MS * pace, (p) => bits.forEach(({ item, dx, dz, up, turn }) => {
+      item.position.set(x + dx * p, TOP + 0.4 + up * 4 * p * (1 - p) - p * 0.4, z + dz * p);
+      item.rotation.set(p * 12 + turn, p * 9, turn);
+      item.scale.setScalar(1 - p * p * 0.8);
+    })).then(() => scene.remove(...bits.map((b) => b.item)));
+  }
+  function landOn(pos) {
+    const { tile, prop } = tiles[pos];
+    if (CALM) return;
+    if (tile.position.y === TOP / 2) {
+      tween(240 * pace, (p) => { tile.position.y = p === 1 ? TOP / 2 : TOP / 2 - Math.sin(Math.PI * p) * 0.09; });
+    }
+    if (!prop || prop.busy) return;
+    prop.busy = true;
+    if (prop.confetti) paperBurst(tile.position);
+    const lift = prop.size > 0.9 ? 0 : 0.45;
+    tween(LAND_MS * pace, (p) => {
+      prop.land(p, performance.now());
+      prop.item.position.y = TOP / 2 + Math.sin(Math.PI * p) * lift;
+    }).then(() => { prop.item.position.y = TOP / 2; prop.busy = false; });
+  }
+  function setFlag(tile, color, animate) {
+    if (tile.flag?.color === color) return;
+    if (tile.flag) { tile.tile.remove(tile.flag.item); tile.flag.dispose(); }
+    tile.flag = null;
+    if (color === undefined) return;
+    const flag = tile.flag = createFlag(KIT, color), rot = tile.tile.rotation.y;
+    flag.item.position.set(-0.34, TOP / 2 + 0.05, CORNER / 2 + 0.1);
+    flag.item.rotation.y = (Math.sin(rot) < -0.5 ? Math.PI : 0) - rot;
+    flag.wave(0);
+    tile.tile.add(flag.item);
+    if (animate) tween(900, (p) => flag.item.scale.setScalar(Math.max(0.01, elastic(p))));
+  }
+  async function stroll(token, stops, stepMs, landed) {
     if (!stops.length) return;
     const points = [token.position.clone(), ...stops], yaws = [token.rotation.y];
     stops.forEach((to, i) => yaws.push(points[i].distanceTo(to) > 0.05 ? heading(points[i], to) : yaws[i]));
@@ -816,6 +871,7 @@ function create(container, onPick) {
       if (Math.floor(beat / Math.PI) > stepped) { stepped = Math.floor(beat / Math.PI); snowPuff(token.position); }
     });
     token.userData.rest();
+    landed?.();
     if (CALM) return;
     snowPuff(token.position);
     await tween(240 * pace, (p) => {
@@ -838,10 +894,10 @@ function create(container, onPick) {
     const token = tokens[id], { pos: to, inJail } = state.players[id];
     const last = path.at(-1) ?? from;
     followed = token;
-    const steps = (list) => stroll(token, list.map((pos) => passing(state, id, pos)), list.length > 14 ? 110 : STEP_MS * pace);
+    const steps = (list) => stroll(token, list.map((pos) => passing(state, id, pos)), list.length > 14 ? 110 : STEP_MS * pace, () => landOn(list.at(-1)));
     await steps(path);
     if (last === to) return;
-    if (inJail && board[to].type === "jail") return fling(token, spot(state, id, to), 800 * pace, 3);
+    if (inJail && board[to].type === "jail") return fling(token, spot(state, id, to), 800 * pace, 3).then(() => landOn(to));
     if (board[last].slip === to) return fling(token, spot(state, id, to), 900 * pace, 0.15);
     if (state.sunk?.includes(last)) return;
     await steps(Array.from({ length: (to - last + OUTER) % OUTER }, (_, n) => (last + n + 1) % OUTER).filter((pos) => tiles[pos].tile.visible));
@@ -1063,6 +1119,7 @@ function create(container, onPick) {
       const o = state.owner[i];
       tile.owner.visible = o !== undefined;
       if (o !== undefined) tile.owner.material.color.setHex(COLORS[o]);
+      setFlag(tile, COLORS[o], animate);
       tile.top.color.setHex(state.mortgaged[i] ? 0x777777 : 0xffffff);
       setBuildings(tile, state.houses[i] || 0, animate);
     });
@@ -1160,6 +1217,11 @@ function create(container, onPick) {
     if (!CALM) tree.star.rotation.y = Math.sin(now / 1400) * 0.5;
     fadeTree();
     tokens.forEach(faceCamera);
+    if (!CALM) tiles.forEach(({ tile, prop, flag }, i) => {
+      if (!tile.visible) return;
+      if (prop && !prop.busy) prop.idle(now + i * 370);
+      flag?.wave(now);
+    });
     if (round && !CALM) tiles.forEach(({ tile, crack }, i) => { if (crack?.visible && tile.position.y === TOP / 2) tile.rotation.z = Math.sin(now / 90 + i) * 0.018; });
   }
 

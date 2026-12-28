@@ -68,16 +68,8 @@
     PIPS[n].map((p) => `<circle cx="${6.5 + (p % 3) * 5.5}" cy="${6.5 + Math.floor(p / 3) * 5.5}" r="1.9"/>`).join("")}</svg>`;
   /** เปลี่ยนรหัสอย่าง :laugh: ในข้อความที่ escape แล้วให้เป็นภาพ */
   const faces = (html) => html.replace(/:(laugh|cry|clap|angry):/g, (_, name) => art(name, FACES[name]));
-  /** วาดภาพ 3D ลง canvas โดยมีจุดกึ่งกลางที่ x, y · done ทำงานเมื่อภาพโหลดช้ากว่าการวาด */
-  function draw(ctx, name, x, y, size, done) {
-    known(ART, name);
-    const i = ART.indexOf(name);
-    const stamp = () => ctx.drawImage(atlas, (i % COLUMNS) * CELL, Math.floor(i / COLUMNS) * CELL, CELL, CELL, x - size / 2, y - size / 2, size, size);
-    if (atlas.complete && atlas.naturalWidth) return stamp();
-    atlas.addEventListener("load", () => { stamp(); done(); }, { once: true });
-  }
 
-  window.Icons = { ART, CHARACTERS, FACES, COLUMNS, ROWS, CELL, line, art, face, faces, draw };
+  window.Icons = { ART, CHARACTERS, FACES, COLUMNS, ROWS, CELL, line, art, face, faces };
   document.querySelectorAll("[data-ico]").forEach((el) => { el.outerHTML = line(el.dataset.ico); });
   document.querySelectorAll("[data-art]").forEach((el) => { el.outerHTML = art(el.dataset.art); });
 })();

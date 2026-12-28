@@ -120,6 +120,7 @@
   <script src="sfx.js"></script>
   <script src="voice.js"></script>
   <script src="network.js"></script>
+  <link rel="modulepreload" href="props.js">
   <script type="module" src="scene3d.js"></script>
   <script type="module">
     // HUD: วาดจาก view ของ Host และส่งคำสั่งกลับ ไม่คำนวณกติกาเอง
@@ -247,7 +248,7 @@
     /** โหลดไฟล์ของเว็บใหม่ข้าม cache แล้วเปิดหน้าอีกครั้ง ห้องเดิมจะต่อกลับเอง */
     async function refreshSite() {
       $("refresh").disabled = true;
-      const files = [...document.querySelectorAll("script[src], link[rel=stylesheet]")].map((el) => el.src || el.href);
+      const files = [...document.querySelectorAll("script[src], link[href]")].map((el) => el.src || el.href);
       const own = [location.href, new URL("icons.webp", location.href).href, ...files].filter((url) => url.startsWith(location.origin));
       try {
         await Promise.all(own.map((url) => fetch(url, { cache: "reload" })));
