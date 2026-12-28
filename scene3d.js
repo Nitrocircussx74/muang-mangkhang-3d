@@ -17,6 +17,7 @@ const IDLE_YAW = -Math.PI / 2 + 0.55; // หันหน้าเฉียงเ
 const LAND_MS = 1100, STAND_Z = 0.26;
 const STEP_MS = 300, STRIDE_MS = 380, GAP = 1.6, BRISK = 0.6;
 const SNOWFLAKES = 450, SNOW_AREA = 28, SNOW_TOP = 13;
+const MAX_PIXELS = 3e6, SLOW_FRAME_MS = 22, SHADOW_MS = { moving: 30, still: 80 };
 const CALM = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const FONT = '"Noto Sans Thai", "Sukhumvit Set", system-ui, sans-serif';
 
@@ -107,6 +108,14 @@ function mesh(geo, material, x = 0, y = 0, z = 0) {
   m.position.set(x, y, z);
   m.castShadow = m.receiveShadow = true;
   return m;
+}
+function slab(w, h, d) {
+  const geo = new THREE.BoxGeometry(w, h, d), faces = [...geo.index.array], topFace = faces.splice(12, 6);
+  geo.setIndex([...faces, ...topFace]);
+  geo.clearGroups();
+  geo.addGroup(0, faces.length, 0);
+  geo.addGroup(faces.length, topFace.length, 1);
+  return geo;
 }
 const box = (w, h, d, r = 0.03) => new RoundedBoxGeometry(w, h, d, 3, r);
 const cyl = (r1, r2, h) => new THREE.CylinderGeometry(r1, r2, h, 24);
@@ -597,9 +606,9 @@ function frozenLake() {
 
 function create(container, onPick) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   container.appendChild(renderer.domElement);
 
@@ -692,8 +701,7 @@ function create(container, onPick) {
     tiles = next.map((t, i) => {
       const p = place(i);
       const top = mat(0xffffff, { map: tileTexture(t, p), roughness: 0.65, metalness: 0 });
-      const tile = mesh(new THREE.BoxGeometry(p.corner ? CORNER - 0.04 : round ? 0.88 : 0.96, TOP, CORNER - 0.04),
-        [side, side, top, side, side, side], p.x, TOP / 2, p.z);
+      const tile = mesh(slab(p.corner ? CORNER - 0.04 : round ? 0.88 : 0.96, TOP, CORNER - 0.04), [side, top], p.x, TOP / 2, p.z);
       tile.rotation.order = "YXZ";
       tile.rotation.y = p.rot;
       tile.userData.pos = i;
@@ -1226,8 +1234,14 @@ function create(container, onPick) {
   }
 
   // ---------- วาด ----------
+  let detail = 1;
+  const sharpness = (w, h) => {
+    const best = Math.min(window.devicePixelRatio, 2, Math.max(1, Math.sqrt(MAX_PIXELS / Math.max(1, w * h))));
+    return Math.max(Math.min(1, best), best * detail);
+  };
   const size = () => {
     const w = container.clientWidth, h = container.clientHeight;
+    renderer.setPixelRatio(sharpness(w, h));
     renderer.setSize(w, h);
     camera.aspect = w / h;
     if (inset.top || inset.bottom) camera.setViewOffset(w, h, 0, (inset.bottom - inset.top) / 2, w, h);
@@ -1240,8 +1254,36 @@ function create(container, onPick) {
   controls.target.copy(homeTarget);
   controls.autoRotate = true;
 
+  function warmUp() {
+    const samples = new THREE.Group(), changed = [];
+    samples.add(...Object.values(PROPS).map((make) => make().item), createFlag(KIT, RED).item, crackMark(),
+      mesh(PUFF, puffSnow), mesh(PAPER, PAPERS[0]), mesh(COIN, cash.coin));
+    scene.add(samples);
+    scene.traverse((o) => {
+      changed.push([o, o.visible, o.frustumCulled]);
+      o.visible = true; o.frustumCulled = false;
+    });
+    renderer.shadowMap.needsUpdate = true;
+    renderer.render(scene, camera);
+    changed.forEach(([o, visible, culled]) => { o.visible = visible; o.frustumCulled = culled; });
+    scene.remove(samples);
+    renderer.clear();
+  }
+  warmUp();
+
+  let shadowAt = 0, watch = { from: 0, frames: 0 };
+  function easeLoad(now) {
+    if (now - watch.last > 250 || !watch.from) watch = { from: now, frames: 0 };
+    watch.last = now;
+    if (++watch.frames < 90) return;
+    const slow = (now - watch.from) / watch.frames > SLOW_FRAME_MS;
+    watch = { from: now, frames: 0, last: now };
+    if (slow && detail > 0.5) { detail -= 0.25; size(); }
+  }
   renderer.setAnimationLoop(() => {
     const now = performance.now();
+    easeLoad(now);
+    if (now - shadowAt > (tweens.size ? SHADOW_MS.moving : SHADOW_MS.still)) { shadowAt = now; renderer.shadowMap.needsUpdate = true; }
     [...tweens].forEach((t) => {
       const p = Math.min(1, (now - t.start) / t.ms);
       if (p === 1) finish(t); else t.fn(p);
