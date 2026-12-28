@@ -3,7 +3,7 @@
   "use strict";
 
   const PREFIX = "muangmk3d-", MAX_SEATS = 6;
-  const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, ANIM_MS = 4000, FALL_MS = 7000, AUTO_MS = 8000, AUTO_PHASES = ["takeover", "end", "fork"], STEP_MS = 300, RETRY_MS = 3000, MAX_RETRY = 30, FAST_BOT_MS = 250;
+  const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, ANIM_MS = 4000, FALL_MS = 7000, AUTO_MS = 8000, AUTO_PHASES = ["takeover", "end", "fork"], STEP_MS = 300, MELT_MS = 3500, RETRY_MS = 3000, MAX_RETRY = 30, FAST_BOT_MS = 250;
   const BOT_NAMES = ["เอลฟ์จิ๋ว", "ลุงหิมะ", "กวางแดง", "ป้าคุกกี้", "กวินน้อย"], BOT_LEVELS = ["normal", "hard"], CHARACTERS = 6;
   const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -65,6 +65,7 @@
       : [{ name: cleanName(name), token: randomText(20), bot: false, connected: true }];
     let game = saved ? saved.game : null;
     let maxRounds = saved ? saved.maxRounds : 0;
+    let size = saved?.size || game?.size || "large";
     let turnLimit = saved?.turnLimit || 0;
     let botLevel = saved?.botLevel || "normal", fast = false;
     let deadline = 0, clockKey = "", clockTimer = null, sceneMs = 0;
@@ -79,7 +80,7 @@
     const seatOf = (token) => seats.findIndex((s) => s.token === token);
     const onlyBotsLeft = () => !!game && game.phase !== "over" && game.players.every((p) => p.bankrupt || seats[p.id].bot);
     const view = (you) => ({
-      code: roomCode, you, isHost: you === 0, maxRounds, botLevel, fast, onlyBotsLeft: onlyBotsLeft(),
+      code: roomCode, you, isHost: you === 0, size, maxRounds, botLevel, fast, onlyBotsLeft: onlyBotsLeft(),
       timeLeft: deadline ? Math.max(0, deadline - Date.now()) : null,
       seats: seats.map(({ name: n, bot, robot, connected, character }) => ({ name: n, bot, robot, connected, character })),
       game: game && { ...game, decks: undefined }, // ไม่เปิดลำดับการ์ดให้ใครเห็น
@@ -151,7 +152,7 @@
 
     function sync() {
       armClock();
-      store.set("localStorage", key, { seats, game, maxRounds, turnLimit, botLevel });
+      store.set("localStorage", key, { seats, game, size, maxRounds, turnLimit, botLevel });
       links.forEach((link, conn) => {
         const i = seatOf(link.token);
         if (i >= 0) send(conn, { t: "view", view: view(i) });
@@ -182,7 +183,8 @@
     }
     function sceneTime(before, after) {
       const steps = after.walk && after.walk.seq !== before.walk?.seq ? after.walk.path.length : 0;
-      return (before.rollSeq === after.rollSeq ? 0 : ANIM_MS) + steps * STEP_MS;
+      const melting = after.events.some((e) => e.kind === "melt");
+      return (before.rollSeq === after.rollSeq ? 0 : ANIM_MS) + steps * STEP_MS + (melting ? MELT_MS : 0);
     }
     function act(id, action) {
       const result = Game.apply(game, id, action);
@@ -343,7 +345,7 @@
       chat: (text) => talk(0, text),
       mic: hostMicrophone,
       mute: (seat, on) => mute(0, seat, on),
-      start(rounds, limit, size) {
+      start(rounds, limit) {
         if (game && game.phase !== "over") return;
         seats = seats.filter((s) => s.connected || s.bot);
         if (seats.length < 2) return onView(view(0));
@@ -362,6 +364,7 @@
         if (!game && i > 0 && seats[i] && !seats[i].connected) { seats.splice(i, 1); sync(); }
       },
       addBot() { if (seatBot()) sync(); },
+      setSize(next) { if (!game && Object.hasOwn(Game.BOARDS, next)) { size = next; sync(); } },
       setBotLevel(level) { if (!game && BOT_LEVELS.includes(level)) { botLevel = level; sync(); } },
       setFast(on) { if (onlyBotsLeft()) { fast = !!on; sync(); } },
       close() { closed = true; clearInterval(watchdog); clearTimeout(botTimer); clearTimeout(clockTimer); Voice.closeMic(hostMic); stopHearing?.(); mixer.close(); if (peer) peer.destroy(); },
