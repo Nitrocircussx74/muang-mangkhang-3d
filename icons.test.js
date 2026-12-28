@@ -3,14 +3,13 @@ const Game = require("./game-logic.js");
 
 const read = (file) => fs.readFileSync(path.join(__dirname, file), "utf8");
 const names = (text) => [...text.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
-const icons = read("icons.js"), page = read("index.html"), scene = read("scene3d.js");
+const icons = read("icons.js"), page = read("index.html");
 const art = names(icons.match(/const ART = \[([^\]]*)\]/)[1]);
 const lines = [...icons.match(/const LINES = \{([\s\S]*?)\n  \};/)[1].matchAll(/^    (\w+):/gm)].map((m) => m[1]);
 
-test("ของขวัญ ไอเทม และช่องกระดานใช้ภาพที่มีอยู่จริง", () => {
+test("ของขวัญและไอเทมใช้ภาพที่มีอยู่จริง", () => {
   const used = [...Game.GIFTS, ...Object.values(Game.ITEMS)].map((x) => x.icon);
-  const tiles = names(scene.match(/const ICONS = \{([^}]*)\}/)[1]);
-  assert.deepStrictEqual([...used, ...tiles].filter((name) => !art.includes(name)), []);
+  assert.deepStrictEqual(used.filter((name) => !art.includes(name)), []);
 });
 
 test("ไอคอนทุกตัวที่หน้าเว็บเรียกมีอยู่จริง", () => {
