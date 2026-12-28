@@ -14,6 +14,7 @@ const SNOW = 0xf6faff, GOLD = 0xf2c14e, RED = 0xc8283c, GREEN = 0x1f8a4c, COOKIE
 const BULBS = [0xff4a4a, 0x4dff8a, 0xffd35a, 0x6cc4ff];
 const TREE = { x: 0, z: -1.1, radius: 1.1, height: 2.5 };
 const IDLE_YAW = -Math.PI / 2 + 0.55; // หันหน้าเฉียงเข้าหากล้องตอนยืนพัก
+const STEP_MS = 300, STRIDE_MS = 380;
 const SNOWFLAKES = 450, SNOW_AREA = 28, SNOW_TOP = 13;
 const CALM = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const FONT = '"Noto Sans Thai", "Sukhumvit Set", system-ui, sans-serif';
@@ -132,6 +133,7 @@ function sculpt(parts) {
   }));
 }
 const painted = mat(0xffffff, { vertexColors: true, roughness: 0.6, metalness: 0.05 });
+const PUFF = new THREE.SphereGeometry(0.07, 8, 6), puffSnow = mat(SNOW, { roughness: 1 });
 const glow = mat(0xffd98a, { emissive: 0xffb63d, emissiveIntensity: 1.5 });
 const cache = new Map();
 const once = (key, make) => { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); };
@@ -140,20 +142,23 @@ const once = (key, make) => { if (!cache.has(key)) cache.set(key, make()); retur
 const HALF_PI = Math.PI / 2, SIDES = [-1, 1];
 const stand = (color) => [[cyl(0.31, 0.33, 0.06), color, [0, 0.03, 0]], [cyl(0.27, 0.29, 0.03), SNOW, [0, 0.07, 0]]];
 const eyes = (x, y, z, r = 0.02) => SIDES.map((s) => [ball(r), COAL, [x, y, z * s]]);
+/** ส่วนที่ขยับได้: at = จุดหมุน · side = ซ้าย/ขวา · beat = จังหวะก้าว (1/-1 สลับกัน) · raise = มุมยกแขนตอนตกใจ */
+const limb = (at, parts, { side = 1, beat = side, raise = 0 } = {}) => ({ at, parts, side, beat, raise });
 
 function reindeer(color) {
   const fur = 0x9a6236, pale = 0xe6c9a0, horn = 0xe9d3a6;
-  return [
+  const body = [
     [pill(0.12, 0.22), fur, [-0.05, 0.38, 0], [0, 0, HALF_PI]],
     [cyl(0.137, 0.137, 0.2), color, [-0.07, 0.385, 0], [0, 0, HALF_PI]],
     ...[-0.17, 0.03].map((x) => [torus(0.135, 0.014), GOLD, [x, 0.385, 0], [0, HALF_PI, 0]]),
+    [ball(0.05), SNOW, [-0.29, 0.45, 0]],
+  ];
+  const head = [
     [cyl(0.055, 0.08, 0.24), fur, [0.15, 0.51, 0], [0, 0, -0.45]],
     [torus(0.07, 0.03), color, [0.15, 0.52, 0], [HALF_PI, -0.45, 0]],
     [ball(0.095), fur, [0.24, 0.66, 0], [0, 0, -0.2], [1.25, 0.95, 0.9]],
     [ball(0.06), pale, [0.34, 0.625, 0]], [ball(0.026), COAL, [0.395, 0.645, 0]],
-    [ball(0.05), SNOW, [-0.29, 0.45, 0]], ...eyes(0.3, 0.7, 0.06, 0.017),
-    ...[-0.17, 0.08].flatMap((x) => SIDES.flatMap((s) => [
-      [cyl(0.032, 0.025, 0.24), fur, [x, 0.2, 0.07 * s]], [cyl(0.03, 0.032, 0.05), COAL, [x, 0.1, 0.07 * s]]])),
+    ...eyes(0.3, 0.7, 0.06, 0.017),
     ...SIDES.flatMap((s) => [
       [ball(0.04), fur, [0.17, 0.72, 0.11 * s], [0.5 * s, 0, 0], [0.6, 0.6, 1.4]],
       [tube([[0.2, 0.73, 0.04 * s], [0.13, 0.84, 0.13 * s], [0.13, 0.95, 0.19 * s], [0.2, 1.04, 0.18 * s]], 0.018), horn],
@@ -161,25 +166,32 @@ function reindeer(color) {
       [tube([[0.13, 0.93, 0.18 * s], [0.07, 0.99, 0.24 * s], [0.07, 1.05, 0.25 * s]], 0.013), horn],
     ]),
   ];
+  const legs = [-0.17, 0.08].flatMap((x) => SIDES.map((s) => limb([x, 0.32, 0.07 * s], [
+    [cyl(0.032, 0.025, 0.24), fur, [x, 0.2, 0.07 * s]], [cyl(0.03, 0.032, 0.05), COAL, [x, 0.1, 0.07 * s]]],
+  { side: s, beat: x < 0 ? s : -s })));
+  return { body, legs, head: [limb([0.12, 0.45, 0], head)] };
 }
 function snowman(color) {
-  return [
+  const body = [
     [ball(0.22), SNOW, [0, 0.27, 0]], [ball(0.16), SNOW, [0, 0.53, 0]], [ball(0.125), SNOW, [0, 0.74, 0]],
     [cone(0.035, 0.18, 10), 0xff8a2a, [0.2, 0.74, 0], [0, 0, -HALF_PI]], ...eyes(0.11, 0.785, 0.045),
     ...[0.47, 0.54, 0.6].map((y) => [ball(0.02), COAL, [0.155, y, 0]]),
     [torus(0.115, 0.04), color, [0, 0.64, 0], [HALF_PI, 0, 0]], [box(0.05, 0.2, 0.08, 0.02), color, [0.15, 0.54, 0.08], [0, 0, 0.15]],
     [cyl(0.17, 0.17, 0.025), color, [0, 0.835, 0]], [cyl(0.115, 0.105, 0.18), color, [0, 0.93, 0]],
     [cyl(0.112, 0.112, 0.045), GOLD, [0, 0.87, 0]],
-    ...SIDES.flatMap((s) => [
-      [tube([[0, 0.56, 0.13 * s], [0.03, 0.62, 0.24 * s], [0.04, 0.7, 0.32 * s]], 0.014), WOOD],
-      [tube([[0.03, 0.64, 0.27 * s], [0.07, 0.68, 0.29 * s], [0.1, 0.7, 0.3 * s]], 0.01), WOOD]]),
   ];
+  return {
+    body,
+    arms: SIDES.map((s) => limb([0, 0.56, 0.13 * s], [
+      [tube([[0, 0.56, 0.13 * s], [0.03, 0.62, 0.24 * s], [0.04, 0.7, 0.32 * s]], 0.014), WOOD],
+      [tube([[0.03, 0.64, 0.27 * s], [0.07, 0.68, 0.29 * s], [0.1, 0.7, 0.3 * s]], 0.01), WOOD]], { side: s, raise: 0.4 })),
+  };
 }
 function sleigh(color) {
   const shell = [[-0.32, 0.2], [0.22, 0.2], [0.33, 0.27], [0.38, 0.4], [0.35, 0.48], [0.29, 0.47], [0.27, 0.38], [0.18, 0.34],
     [-0.08, 0.34], [-0.16, 0.42], [-0.2, 0.6], [-0.3, 0.66], [-0.38, 0.6]];
   const rim = shell.slice(4).map(([x, y]) => [x, y]);
-  return [
+  const body = [
     [extrude(shell, 0.36), color],
     ...SIDES.flatMap((s) => [
       [tube(rim.map(([x, y]) => [x, y, 0.18 * s]), 0.018), GOLD],
@@ -191,16 +203,13 @@ function sleigh(color) {
     [box(0.13, 0.13, 0.13, 0.01), SNOW, [0.16, 0.42, 0.07], [0, 0.4, 0]], [box(0.035, 0.137, 0.137, 0.005), RED, [0.16, 0.42, 0.07], [0, 0.4, 0]],
     [box(0.1, 0.17, 0.1, 0.01), GOLD, [0.14, 0.43, -0.1], [0, -0.3, 0]],
   ];
+  return { body };
 }
 function gingerbread(color) {
   const flat = [0.55, 1, 1], ring = (r, pos, rot) => [torus(r, 0.014), SNOW, pos, rot, flat];
-  return [
+  const body = [
     [ball(0.17), COOKIE, [0, 0.74, 0], [0, 0, 0], flat], [pill(0.125, 0.14), COOKIE, [0, 0.45, 0], [0, 0, 0], flat],
     ...SIDES.flatMap((s) => [
-      [pill(0.062, 0.15), COOKIE, [0, 0.54, 0.19 * s], [1.15 * s, 0, 0]],
-      [pill(0.072, 0.13), COOKIE, [0, 0.22, 0.085 * s], [-0.2 * s, 0, 0]],
-      [torus(0.063, 0.013), SNOW, [0, 0.565, 0.245 * s], [1.15 * s + HALF_PI, 0, 0]],
-      [torus(0.073, 0.013), SNOW, [0, 0.16, 0.097 * s], [HALF_PI - 0.2 * s, 0, 0]],
       // หน้าและกระดุมมีทั้งสองด้าน มองจากหลังก็ยังรู้ว่าเป็นคุกกี้
       ...eyes(0.085 * s, 0.77, 0.055, 0.021),
       [torus(0.065, 0.012, Math.PI), SNOW, [0.087 * s, 0.725, 0], [0, HALF_PI, Math.PI]],
@@ -210,41 +219,125 @@ function gingerbread(color) {
     [new THREE.SphereGeometry(0.178, 20, 10, 0, Math.PI * 2, 0, HALF_PI * 0.8), color, [0, 0.76, 0], [0, 0, 0], [0.72, 1.05, 1]],
     ring(0.168, [0, 0.815, 0], [HALF_PI, 0, 0]), [ball(0.05), SNOW, [0, 0.97, 0]],
   ];
+  return {
+    body,
+    arms: SIDES.map((s) => limb([0, 0.51, 0.12 * s], [
+      [pill(0.062, 0.15), COOKIE, [0, 0.54, 0.19 * s], [1.15 * s, 0, 0]],
+      [torus(0.063, 0.013), SNOW, [0, 0.565, 0.245 * s], [1.15 * s + HALF_PI, 0, 0]]], { side: s, raise: 0.8 })),
+    legs: SIDES.map((s) => limb([0, 0.32, 0.07 * s], [
+      [pill(0.072, 0.13), COOKIE, [0, 0.22, 0.085 * s], [-0.2 * s, 0, 0]],
+      [torus(0.073, 0.013), SNOW, [0, 0.16, 0.097 * s], [HALF_PI - 0.2 * s, 0, 0]]], { side: s })),
+  };
 }
 function penguin(color) {
   const back = 0x222a3d, feet = 0xff9a2a;
-  return [
+  const body = [
     [ball(0.2), back, [0, 0.36, 0], [0, 0, 0], [1, 1.35, 1]], [ball(0.165), SNOW, [0.065, 0.34, 0], [0, 0, 0], [0.9, 1.3, 1]],
     [ball(0.14), back, [0.01, 0.69, 0]], ...eyes(0.135, 0.72, 0.05),
     ...SIDES.map((s) => [ball(0.045), SNOW, [0.105, 0.715, 0.045 * s]]),
     [cone(0.045, 0.12, 10), feet, [0.18, 0.675, 0], [0, 0, -HALF_PI]],
     [torus(0.125, 0.038), color, [0, 0.58, 0], [HALF_PI, 0, 0]], [box(0.05, 0.18, 0.07, 0.02), color, [0.17, 0.48, 0.07], [0, 0, 0.2]],
     [cone(0.1, 0.18, 16), color, [-0.01, 0.89, 0]], [ball(0.035), SNOW, [-0.01, 0.99, 0]], [torus(0.095, 0.022), SNOW, [-0.01, 0.805, 0], [HALF_PI, 0, 0]],
-    ...SIDES.flatMap((s) => [
-      [ball(0.07), back, [0, 0.4, 0.21 * s], [-0.35 * s, 0, 0], [0.8, 2, 0.45]],
-      [ball(0.06), feet, [0.08, 0.1, 0.09 * s], [0, 0, 0], [1.4, 0.45, 1]]]),
   ];
+  return {
+    body,
+    arms: SIDES.map((s) => limb([0, 0.51, 0.17 * s],
+      [[ball(0.07), back, [0, 0.4, 0.21 * s], [-0.35 * s, 0, 0], [0.8, 2, 0.45]]], { side: s, raise: 1.7 })),
+    legs: SIDES.map((s) => limb([0.02, 0.2, 0.09 * s],
+      [[ball(0.06), feet, [0.08, 0.1, 0.09 * s], [0, 0, 0], [1.4, 0.45, 1]]], { side: s })),
+  };
 }
 function santa(color) {
   const skin = 0xf2c09a;
-  return [
-    ...SIDES.flatMap((s) => [
-      [box(0.13, 0.08, 0.09, 0.03), COAL, [0.02, 0.12, 0.08 * s]],
-      [pill(0.055, 0.16), RED, [0, 0.46, 0.2 * s], [0.6 * s * -1, 0, 0]], [ball(0.045), color, [0, 0.35, 0.27 * s]]]),
-    [ball(0.2), RED, [0, 0.36, 0], [0, 0, 0], [1, 1.15, 1]],
-    [torus(0.195, 0.025), color, [0, 0.34, 0], [HALF_PI, 0, 0]], [box(0.03, 0.07, 0.07, 0.008), GOLD, [0.215, 0.34, 0]],
+  const body = [
     [ball(0.13), skin, [0, 0.68, 0]], ...eyes(0.12, 0.71, 0.045),
     [ball(0.028), 0xe88a7a, [0.135, 0.67, 0]],
     [ball(0.1), SNOW, [0.07, 0.58, 0], [0, 0, 0], [0.8, 1.1, 1.2]],
     [torus(0.11, 0.032), SNOW, [0, 0.765, 0], [HALF_PI, 0, 0]],
     [cone(0.115, 0.22, 18), RED, [-0.02, 0.89, 0], [0, 0, 0.25]], [ball(0.04), SNOW, [-0.05, 1.0, 0]],
   ];
+  const belly = [
+    [ball(0.2), RED, [0, 0.36, 0], [0, 0, 0], [1, 1.15, 1]],
+    [torus(0.195, 0.025), color, [0, 0.34, 0], [HALF_PI, 0, 0]], [box(0.03, 0.07, 0.07, 0.008), GOLD, [0.215, 0.34, 0]],
+  ];
+  return {
+    body,
+    belly: [limb([0, 0.36, 0], belly)],
+    arms: SIDES.map((s) => limb([0, 0.54, 0.15 * s], [
+      [pill(0.055, 0.16), RED, [0, 0.46, 0.2 * s], [0.6 * s * -1, 0, 0]], [ball(0.045), color, [0, 0.35, 0.27 * s]]], { side: s, raise: 1.9 })),
+    legs: SIDES.map((s) => limb([0, 0.28, 0.08 * s], [[box(0.13, 0.08, 0.09, 0.03), COAL, [0.02, 0.12, 0.08 * s]]], { side: s })),
+  };
 }
 const TOKENS = [reindeer, snowman, sleigh, gingerbread, penguin, santa];
+
+// ---------- ท่าเดิน ----------
+const swing = (parts = [], axis, wave, size) => parts.forEach((m) => { m.rotation[axis] = wave * m.userData.beat * size; });
+const squash = (figure, amount) => figure.scale.set(1 - amount * 0.6, 1 + amount, 1 - amount * 0.6);
+/** beat = มุมของรอบก้าว (หนึ่งรอบ = ก้าวซ้ายและขวา) · size = ความแรงของท่า 0–1 */
+const GAITS = [
+  (figure, { legs, head }, beat, size) => {
+    swing(legs, "z", Math.sin(beat), 0.6 * size);
+    head[0].rotation.z = Math.sin(beat * 2) * 0.13 * size;
+    figure.position.y = Math.abs(Math.sin(beat)) * 0.05 * size;
+  },
+  (figure, { arms }, beat, size) => {
+    const jump = Math.abs(Math.sin(beat));
+    figure.position.y = jump * 0.16 * size;
+    squash(figure, (jump - 0.45) * 0.3 * size);
+    arms.forEach((m) => { m.rotation.x = -m.userData.side * jump * 0.5 * size; });
+  },
+  (figure, _, beat, size) => {
+    figure.rotation.z = (0.1 + Math.sin(beat) * 0.03) * size;
+    figure.rotation.x = Math.sin(beat / 2) * 0.05 * size;
+    figure.position.y = 0.045 * size;
+  },
+  (figure, { arms, legs }, beat, size) => {
+    swing(legs, "z", Math.sin(beat), 0.7 * size);
+    arms.forEach((m) => { m.rotation.y = -Math.sin(beat) * 0.6 * size; });
+    figure.rotation.x = Math.cos(beat) * 0.11 * size;
+    figure.position.y = Math.abs(Math.cos(beat)) * 0.05 * size;
+  },
+  (figure, { arms, legs }, beat, size) => {
+    figure.rotation.x = Math.sin(beat) * 0.2 * size;
+    figure.rotation.y = Math.cos(beat) * 0.16 * size;
+    legs.forEach((m) => { m.position.y = m.userData.rest.y + Math.max(0, Math.sin(beat) * -m.userData.side) * 0.09 * size; });
+    arms.forEach((m) => { m.rotation.x = -m.userData.side * (0.5 + Math.sin(beat * 2) * 0.35) * size; });
+  },
+  (figure, { arms, legs, belly }, beat, size) => {
+    const bounce = Math.sin(beat * 2);
+    swing(legs, "z", Math.sin(beat), 0.75 * size);
+    swing(arms, "z", Math.sin(beat) * -1, 0.8 * size);
+    belly[0].scale.set(1 + bounce * 0.05 * size, 1 - bounce * 0.07 * size, 1 + bounce * 0.05 * size);
+    figure.rotation.x = Math.sin(beat) * 0.06 * size;
+    figure.position.y = Math.abs(Math.cos(beat)) * 0.06 * size;
+  },
+];
 function tokenModel({ id, character }) {
-  const g = new THREE.Group();
-  g.add(mesh(once(`token${id}-${character}`, () => sculpt([...stand(COLORS[id]), ...TOKENS[character](COLORS[id])])), painted));
+  const g = new THREE.Group(), figure = new THREE.Group(), { body, ...groups } = TOKENS[character](COLORS[id]);
+  const part = (name, parts, at = [0, 0, 0]) =>
+    mesh(once(`token${id}-${character}-${name}`, () => sculpt(parts).translate(...at.map((n) => -n))), painted, ...at);
+  const limbs = Object.fromEntries(Object.entries(groups).map(([name, list]) => [name, list.map((l, i) => {
+    const m = part(name + i, l.parts, l.at);
+    m.userData = { side: l.side, beat: l.beat, raise: l.raise, rest: m.position.clone() };
+    return m;
+  })]));
+  figure.add(part("body", body), ...Object.values(limbs).flat());
+  g.add(part("stand", stand(COLORS[id])), figure);
   g.rotation.y = IDLE_YAW;
+  const rest = () => {
+    [figure, ...Object.values(limbs).flat()].forEach((m) => { m.rotation.set(0, 0, 0); m.scale.set(1, 1, 1); });
+    figure.position.set(0, 0, 0);
+    Object.values(limbs).flat().forEach((m) => m.position.copy(m.userData.rest));
+  };
+  g.userData = {
+    rest,
+    stride: (beat, size) => GAITS[character](figure, limbs, beat, size),
+    startle(beat, size) {
+      GAITS[character](figure, limbs, beat, size);
+      figure.rotation.z = 0.35 * size;
+      (limbs.arms || []).forEach((m) => { m.rotation.x = -m.userData.side * (m.userData.raise + Math.sin(beat) * 0.3) * size; });
+    },
+  };
   return g;
 }
 
@@ -606,31 +699,69 @@ function create(container, onPick) {
     const dz = (rows > 1 ? (Math.floor(n / 2) - (rows - 1) / 2) * 0.4 : 0) + 0.12;
     return new THREE.Vector3(dx, TOP, dz).applyAxisAngle(new THREE.Vector3(0, 1, 0), p.rot).add(new THREE.Vector3(p.x, 0, p.z));
   }
-  function hop(token, to, ms, height) {
-    const from = token.position.clone();
-    const dir = to.clone().sub(from);
-    if (dir.lengthSq() > 0.05) token.rotation.y = Math.atan2(-dir.z, dir.x);
-    return tween(ms, (p) => {
+  /** จุดที่เดินผ่านช่อง ถ้ามีคนยืนอยู่ให้เบี่ยงไปขอบนอก */
+  function passing(state, id, pos) {
+    const crowded = state.players.some((q) => q.id !== id && !q.bankrupt && q.pos === pos);
+    if (!crowded || state.players[id].pos === pos) return spot(state, id, pos);
+    const p = place(pos);
+    return new THREE.Vector3(0, TOP, 0.62).applyAxisAngle(new THREE.Vector3(0, 1, 0), p.rot).add(new THREE.Vector3(p.x, 0, p.z));
+  }
+  const heading = (from, to) => Math.atan2(from.z - to.z, to.x - from.x);
+  const turned = (from, to, p) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * p;
+  function snowPuff({ x, z }) {
+    const bits = Array.from({ length: 3 }, () => {
+      const bit = new THREE.Mesh(PUFF, puffSnow), angle = Math.random() * Math.PI * 2;
+      scene.add(bit);
+      return { bit, dx: Math.cos(angle) * 0.24, dz: Math.sin(angle) * 0.24, big: 0.6 + Math.random() * 0.6 };
+    });
+    tween(420, (p) => bits.forEach(({ bit, dx, dz, big }) => {
+      bit.position.set(x + dx * (0.7 + p), TOP + 0.03 + Math.sin(Math.PI * p) * 0.13, z + dz * (0.7 + p));
+      bit.scale.setScalar(Math.max(0.001, Math.sin(Math.PI * (0.2 + 0.8 * p)) * big));
+    })).then(() => scene.remove(...bits.map((b) => b.bit)));
+  }
+  async function stroll(token, stops, stepMs) {
+    if (!stops.length) return;
+    const points = [token.position.clone(), ...stops], yaws = [token.rotation.y];
+    stops.forEach((to, i) => yaws.push(points[i].distanceTo(to) > 0.05 ? heading(points[i], to) : yaws[i]));
+    let reached = 0, stepped = 0;
+    await tween(stops.length * stepMs, (p) => {
+      const way = p * stops.length, leg = Math.min(stops.length - 1, Math.floor(way)), along = way - leg;
+      token.position.lerpVectors(points[leg], points[leg + 1], along);
+      token.rotation.y = turned(yaws[leg], yaws[leg + 1], THREE.MathUtils.smoothstep(along, 0, 0.5));
+      if (Math.floor(way) > reached) { reached = Math.floor(way); window.dispatchEvent(new Event("token-hop")); }
+      if (CALM) return;
+      const beat = (way * stepMs * Math.PI * 2) / STRIDE_MS;
+      token.userData.stride(beat, Math.min(1, way * 3, (stops.length - way) * 3));
+      if (Math.floor(beat / Math.PI) > stepped) { stepped = Math.floor(beat / Math.PI); snowPuff(token.position); }
+    });
+    token.userData.rest();
+    if (CALM) return;
+    snowPuff(token.position);
+    await tween(240, (p) => {
+      const dip = Math.sin(Math.PI * 2 * p) * (1 - p) * 0.16;
+      token.scale.set(tokenScale * (1 + dip), tokenScale * (1 - dip), tokenScale * (1 + dip));
+    });
+  }
+  async function fling(token, to, ms, height) {
+    const from = token.position.clone(), yaw = token.rotation.y, goal = heading(from, to);
+    await tween(ms, (p) => {
       token.position.lerpVectors(from, to, p);
       token.position.y += Math.sin(Math.PI * p) * height;
-      const squash = p > 0.8 ? Math.sin(((p - 0.8) / 0.2) * Math.PI) * 0.18 : 0;
-      token.scale.set(tokenScale + squash, tokenScale - squash, tokenScale + squash);
+      token.rotation.y = turned(yaw, goal, Math.min(1, p * 5));
+      if (!CALM) token.userData.startle((p * ms * Math.PI * 2) / 180, Math.min(1, p * 8, (1 - p) * 8));
     });
+    token.userData.rest();
+    if (!CALM) snowPuff(to);
   }
   async function walk(state, id, from, path) {
     const token = tokens[id], { pos: to, inJail } = state.players[id];
     const last = path.at(-1) ?? from;
     followed = token;
-    const steps = async (list) => {
-      for (const pos of list) {
-        await hop(token, spot(state, id, pos), list.length > 14 ? 110 : 230, 0.55);
-        window.dispatchEvent(new Event("token-hop"));
-      }
-    };
+    const steps = (list) => stroll(token, list.map((pos) => passing(state, id, pos)), list.length > 14 ? 110 : STEP_MS);
     await steps(path);
     if (last === to) return;
-    if (inJail && board[to].type === "jail") return hop(token, spot(state, id, to), 800, 3);
-    if (board[last].slip === to) return hop(token, spot(state, id, to), 900, 0.15);
+    if (inJail && board[to].type === "jail") return fling(token, spot(state, id, to), 800, 3);
+    if (board[last].slip === to) return fling(token, spot(state, id, to), 900, 0.15);
     await steps(Array.from({ length: (to - last + OUTER) % OUTER }, (_, n) => (last + n + 1) % OUTER));
   }
   const COIN = new THREE.CylinderGeometry(0.1, 0.1, 0.03, 18), NOTE = new THREE.BoxGeometry(0.36, 0.012, 0.18);

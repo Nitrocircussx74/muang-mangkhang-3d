@@ -3,7 +3,7 @@
   "use strict";
 
   const PREFIX = "muangmk3d-", MAX_SEATS = 6;
-  const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, ANIM_MS = 4000, FALL_MS = 7000, AUTO_MS = 8000, AUTO_PHASES = ["takeover", "end", "fork"], STEP_MS = 230, RETRY_MS = 3000, MAX_RETRY = 30, FAST_BOT_MS = 250;
+  const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, ANIM_MS = 4000, FALL_MS = 7000, AUTO_MS = 8000, AUTO_PHASES = ["takeover", "end", "fork"], STEP_MS = 300, RETRY_MS = 3000, MAX_RETRY = 30, FAST_BOT_MS = 250;
   const BOT_NAMES = ["เอลฟ์จิ๋ว", "ลุงหิมะ", "กวางแดง", "ป้าคุกกี้", "กวินน้อย"], BOT_LEVELS = ["normal", "hard"], CHARACTERS = 6;
   const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
