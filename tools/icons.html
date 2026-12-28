@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <title>สร้าง icons.webp</title>
+  <base href="../">
+  <style>body { margin: 16px; background: #13204a; color: #fff; font-family: system-ui, sans-serif; } canvas { max-width: 100%; }</style>
+  <script type="importmap">
+    { "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+  <p><a id="save" download="icons.webp">บันทึก icons.webp</a></p>
+  <script src="game-logic.js"></script>
+  <script src="icons.js"></script>
+  <script type="module">
+    import {
+      THREE, TOKENS, IDLE_YAW, RED, GREEN, WOOD, COAL, SIDES, painted, mesh, box, cyl, ball, pill, cone, torus, tube, extrude,
+      sculpt, starGeometry, pineLayers, gift, house, hotel, trophy, die,
+    } from "./scene3d.js";
+    const { ART, COLUMNS, ROWS, CELL } = window.Icons;
+    const H = Math.PI / 2, GOLD = 0xffb81f, ICE = 0x8fd3ff, FROST = 0xc4d8f2, STEEL = 0x9aa8bd, PALE = 0xe6c9a0, SUN = 0xffcf3f, FLAME = 0xff7a1a, VIOLET = 0x7a45c9;
+
+    const SEGMENTS = [[0, 1, 0], [-0.5, 0.5, 1], [0.5, 0.5, 1], [0, 0, 0], [-0.5, -0.5, 1], [0.5, -0.5, 1], [0, -1, 0]];
+    const DIGITS = { 1: [2, 5], 2: [0, 2, 3, 4, 6], 3: [0, 2, 3, 5, 6] };
+    const digit = (n, x, y, z, size, color) => DIGITS[n].map((i) => {
+      const [dx, dy, tall] = SEGMENTS[i], long = size * 1.15, thick = size * 0.28;
+      return [box(tall ? thick : long, tall ? long : thick, 0.05, 0.01), color, [x + dx * size * (n === 1 ? 0 : 1), y + dy * size, z]];
+    });
+    const baht = (y, z, size, color) => [
+      [box(size * 0.2, size * 2.1, 0.05, 0.01), color, [-size * 0.3, y, z]],
+      ...[0.42, -0.42].map((dy) => [torus(size * 0.42, size * 0.11, Math.PI), color, [-size * 0.2, y + dy * size, z], [0, 0, -H], [1, 1.25, 1]]),
+      [box(size * 0.12, size * 2.6, 0.04, 0.01), color, [0, y, z]],
+    ];
+    const coin = (x, y, z, rot = [H, 0, 0], r = 0.12) => [cyl(r, r, 0.045), GOLD, [x, y, z], rot];
+
+    const head = (tint, features) => sculpt([
+      [ball(0.42), tint, [0, 0, 0]],
+      [cone(0.07, 0.3, 14), 0xff8a2a, [0, -0.02, 0.5], [H, 0, 0]],
+      [torus(0.36, 0.075), 0xffffff, [0, 0.24, -0.02], [H - 0.25, 0, 0]],
+      [cone(0.35, 0.5, 22), RED, [0.04, 0.5, -0.06], [-0.15, 0, -0.25]],
+      [ball(0.09), 0xffffff, [0.18, 0.76, -0.1]],
+      ...features,
+    ]);
+    const arc = (x, y, r, up, color = COAL, thick = 0.028) => [torus(r, thick, Math.PI), color, [x, y, 0.4], [0, 0, up ? 0 : Math.PI]];
+    const medal = (metal, n) => sculpt([
+      ...SIDES.map((s) => [box(0.2, 0.55, 0.04, 0.01), s < 0 ? RED : 0xffffff, [0.14 * s, 0.42, -0.04], [0, 0, 0.28 * -s]]),
+      [cyl(0.4, 0.4, 0.1), metal, [0, -0.12, 0], [H, 0, 0]], [torus(0.37, 0.05), metal, [0, -0.12, 0.05]],
+      ...digit(n, 0, -0.12, 0.08, 0.13, COAL),
+    ]);
+    const flameShape = (k) => extrude([[0, -0.42], [0.24, -0.34], [0.34, -0.12], [0.3, 0.1], [0.2, 0.22], [0.16, 0.08], [0.1, 0.3], [-0.04, 0.6],
+      [-0.08, 0.34], [-0.22, 0.14], [-0.32, -0.08], [-0.26, -0.32]].map(([x, y]) => [x * k, y * k]), 0.16);
+    const mitten = (s) => [
+      [ball(0.2), RED, [0.16 * s, 0.1, 0], [0, 0, 0.3 * s], [0.6, 1.35, 1]], [ball(0.09), RED, [0.2 * s, 0.02, 0.19], [0, 0, 0], [0.8, 1.3, 0.9]],
+      [cyl(0.15, 0.16, 0.13), 0xffffff, [0.27 * s, -0.22, 0], [0, 0, 0.3 * s]],
+      ...[0.35, 0.75, 1.15].map((a) => [pill(0.018, 0.12), SUN, [Math.sin(a * s) * 0.6, 0.12 + Math.cos(a) * 0.5, 0], [0, 0, -a * s]]),
+    ];
+    const cluster = (...parts) => {
+      const g = new THREE.Group();
+      parts.forEach(([item, x, y, z, yaw = 0, k = 1]) => { item.position.set(x, y, z); item.rotation.y = yaw; item.scale.setScalar(k); g.add(item); });
+      return g;
+    };
+    const solid = (parts) => mesh(sculpt(parts), painted);
+    const character = (i) => () => {
+      const { body, ...limbs } = TOKENS[i](GREEN);
+      return solid([...body, ...Object.values(limbs).flat().flatMap((l) => l.parts)]);
+    };
+
+    /** ชื่อ → [สร้างโมเดล, หันซ้ายขวา, ก้มเงย] */
+    const MODELS = {
+      deer: [character(0), IDLE_YAW], snowman: [character(1), IDLE_YAW], sled: [character(2), -0.5],
+      cookie: [character(3), IDLE_YAW], penguin: [character(4), IDLE_YAW], santa: [character(5), IDLE_YAW],
+      train: [() => solid([
+        [box(0.86, 0.08, 0.3), COAL, [0, 0.17, 0]], [cyl(0.15, 0.15, 0.48), RED, [0.13, 0.36, 0], [0, 0, H]], [cyl(0.155, 0.155, 0.05), GOLD, [0.2, 0.36, 0], [0, 0, H]],
+        [cyl(0.12, 0.12, 0.03), GOLD, [0.38, 0.36, 0], [0, 0, H]], [box(0.28, 0.42, 0.34), GREEN, [-0.26, 0.42, 0]], [box(0.15, 0.15, 0.36, 0.01), 0xffe9a8, [-0.26, 0.48, 0]],
+        [box(0.36, 0.05, 0.42), 0xffffff, [-0.26, 0.65, 0]], [cyl(0.075, 0.045, 0.2), COAL, [0.26, 0.58, 0]],
+        [ball(0.09), FROST, [0.22, 0.78, 0]], [ball(0.12), FROST, [0.08, 0.89, 0]],
+        ...SIDES.flatMap((s) => [-0.28, 0.02, 0.28].flatMap((x) => [[cyl(0.12, 0.12, 0.05), GOLD, [x, 0.12, 0.18 * s], [H, 0, 0]], [cyl(0.045, 0.045, 0.06), COAL, [x, 0.12, 0.185 * s], [H, 0, 0]]])),
+        [extrude([[0, 0], [0.16, 0], [0, 0.18]], 0.28), RED, [0.42, 0.06, 0]],
+      ]), -0.55],
+      bulb: [() => solid([
+        [ball(0.32), SUN, [0, 0.42, 0], [0, 0, 0], [1, 1.1, 1]], [cone(0.27, 0.34, 24), SUN, [0, 0.13, 0], [Math.PI, 0, 0]],
+        ...[0.06, -0.01, -0.08].map((y) => [torus(0.13, 0.04), STEEL, [0, y, 0], [H, 0, 0]]), [cyl(0.12, 0.12, 0.2), STEEL, [0, 0, 0]], [ball(0.08), COAL, [0, -0.12, 0]],
+        ...[-1.5, -0.75, 0, 0.75, 1.5].map((a) => [pill(0.022, 0.12), 0xffe79a, [Math.sin(a) * 0.52, 0.42 + Math.cos(a) * 0.54, 0], [0, 0, -a]]),
+      ]), 0.2],
+      gift: [() => solid(gift(0, 0, 0.7, RED, GOLD, 0)), 0.55, 0.4],
+      stocking: [() => solid([
+        [pill(0.17, 0.42), RED, [-0.08, 0.32, 0]], [pill(0.16, 0.24), RED, [0.12, 0.06, 0], [0, 0, H - 0.2]], [ball(0.165), GREEN, [0.29, 0.03, 0]], [ball(0.16), GREEN, [-0.1, 0.07, 0]],
+        [cyl(0.23, 0.23, 0.18), 0xffffff, [-0.08, 0.62, 0]], [torus(0.21, 0.05), 0xffffff, [-0.08, 0.71, 0], [H, 0, 0]], [torus(0.176, 0.018), GOLD, [-0.08, 0.4, 0], [H, 0, 0]],
+      ]), 0.35],
+      logs: [() => solid([[-0.19, 0], [0.19, 0], [0, 0.32]].flatMap(([x, y]) => [
+        [cyl(0.18, 0.18, 0.8), 0x8a5a34, [x, y, 0], [H, 0, 0]], [cyl(0.145, 0.145, 0.02), PALE, [x, y, 0.4], [H, 0, 0]],
+        [torus(0.09, 0.012), 0xb98a55, [x, y, 0.412]], [ball(0.03), 0xb98a55, [x, y, 0.405]]])), 0.6],
+      cloud: [() => solid([
+        [ball(0.24), 0xa9c3e6, [-0.28, 0, 0]], [ball(0.32), 0xb9d0ee, [0.02, 0.12, 0]], [ball(0.23), 0xa9c3e6, [0.32, 0, 0]], [pill(0.17, 0.5), 0x9ab7de, [0.02, -0.08, 0], [0, 0, H]],
+        ...[[-0.3, -0.42], [-0.02, -0.5], [0.27, -0.42], [-0.16, -0.68], [0.13, -0.7]].map(([x, y]) => [ball(0.06), 0x7cc3ff, [x, y, 0]]),
+      ]), 0.2, 0.05],
+      cocoa: [() => solid([
+        [cyl(0.3, 0.26, 0.5), RED, [0, 0.25, 0]], [cyl(0.262, 0.262, 0.02), 0x5a321c, [0, 0.5, 0]], [torus(0.285, 0.03), 0xffffff, [0, 0.5, 0], [H, 0, 0]],
+        [torus(0.15, 0.045), RED, [0.34, 0.26, 0]], [torus(0.29, 0.03), 0xffffff, [0, 0.2, 0], [H, 0, 0]],
+        [box(0.13, 0.1, 0.13), 0xffffff, [-0.08, 0.54, 0.05], [0.1, 0.4, 0]], [box(0.12, 0.1, 0.12), 0xffffff, [0.09, 0.54, -0.04], [0, -0.3, 0.1]],
+        ...[-0.1, 0.1].map((x) => [tube([[x, 0.68, 0], [x + 0.06, 0.78, 0], [x - 0.04, 0.88, 0], [x + 0.03, 0.98, 0]], 0.022), FROST]),
+      ]), -0.25, 0.4],
+      tornado: [() => solid([[0.4, 0.8, 0], [0.34, 0.65, 0.04], [0.27, 0.5, -0.02], [0.2, 0.36, 0.04], [0.14, 0.23, 0.01], [0.085, 0.12, 0.05], [0.04, 0.03, 0.03]].flatMap(([r, y, x], i) => [
+        [torus(r, 0.075 - i * 0.006), i % 2 ? 0x6fa9e0 : 0xa7cdf2, [x, y, 0], [H + 0.12, 0.08, 0]], [cyl(r * 0.95, r * 0.7, 0.1), 0x4d86c4, [x, y - 0.04, 0]]])
+        .concat([[ball(0.06), 0xffffff, [0.44, 0.3, 0]], [ball(0.05), 0xffffff, [-0.36, 0.22, 0.1]], [ball(0.05), 0xffffff, [-0.5, 0.56, 0]]])), 0, 0.3],
+      signpost: [() => solid([
+        [cyl(0.05, 0.06, 1), WOOD, [0, 0.45, 0]], [ball(0.24), 0xffffff, [0, -0.04, 0], [0, 0, 0], [1.3, 0.45, 1]], [cone(0.09, 0.1, 12), 0xffffff, [0, 0.98, 0]],
+        [extrude([[-0.3, 0], [0.32, 0], [0.48, 0.12], [0.32, 0.24], [-0.3, 0.24]], 0.07), GREEN, [0, 0.62, 0.06]],
+        [extrude([[0.3, 0], [-0.32, 0], [-0.48, 0.12], [-0.32, 0.24], [0.3, 0.24]], 0.07), RED, [0, 0.3, 0.06]],
+      ]), 0.25],
+      gate: [() => solid([
+        ...SIDES.flatMap((s) => [[cyl(0.07, 0.08, 0.72), WOOD, [0.36 * s, 0.36, 0]], [ball(0.1), 0xffffff, [0.36 * s, 0.75, 0], [0, 0, 0], [1, 0.6, 1]],
+          [torus(0.09, 0.03), GREEN, [0.36 * s, 0.5, 0.08]], [ball(0.03), RED, [0.36 * s, 0.41, 0.1]], [ball(0.13), 0xffffff, [0.4 * s, 0, 0.05], [0, 0, 0], [1.2, 0.5, 1]]]),
+        [torus(0.36, 0.06, Math.PI), 0x8a5a34, [0, 0.72, 0]], [torus(0.36, 0.04, Math.PI), 0xffffff, [0, 0.77, 0]], [starGeometry(0.13, 0.06), GOLD, [0, 1.17, 0]],
+        [extrude([[-0.24, 0], [0.24, 0], [0.1, 0.42], [-0.1, 0.42]], 0.02), PALE, [0, 0.02, 0], [-0.9, 0, 0]],
+      ]), 0.3],
+      wolf: [() => solid([
+        [ball(0.34), 0x7f8ba0, [0, 0, 0], [0, 0, 0], [1.05, 0.95, 0.9]], [ball(0.2), 0xe8eef7, [0, -0.12, 0.24], [0, 0, 0], [1, 0.75, 1.3]], [ball(0.065), COAL, [0, -0.05, 0.5]],
+        ...SIDES.flatMap((s) => [[cone(0.12, 0.3, 4), 0x7f8ba0, [0.21 * s, 0.38, 0], [0, 0, -0.15 * s]], [cone(0.07, 0.19, 4), 0xf0a9b4, [0.21 * s, 0.36, 0.05], [0, 0, -0.15 * s]],
+          [ball(0.055), SUN, [0.14 * s, 0.09, 0.27]], [ball(0.028), COAL, [0.14 * s, 0.09, 0.32]], [box(0.15, 0.035, 0.04, 0.01), 0x4d586b, [0.14 * s, 0.17, 0.28], [0, 0, 0.35 * s]],
+          [cone(0.17, 0.3, 5), 0x9aa6ba, [0.32 * s, -0.15, 0], [0, 0, s * 2.3]], [cone(0.026, 0.08, 8), 0xffffff, [0.06 * s, -0.24, 0.42], [Math.PI, 0, 0]]]),
+      ]), 0.25],
+      chest: [() => solid([
+        [box(0.8, 0.36, 0.5), 0x8a4f25, [0, 0.18, 0]], [box(0.8, 0.1, 0.5), 0x8a4f25, [0, 0.62, -0.28], [-1, 0, 0]], [box(0.82, 0.12, 0.3), 0xa0602f, [0, 0.72, -0.34], [-1, 0, 0]],
+        ...[-0.32, 0.32].map((x) => [box(0.09, 0.38, 0.53, 0.01), GOLD, [x, 0.18, 0]]), [box(0.84, 0.06, 0.54, 0.01), GOLD, [0, 0.35, 0]], [box(0.15, 0.17, 0.05), GOLD, [0, 0.27, 0.26]], [ball(0.03), COAL, [0, 0.27, 0.29]],
+        [ball(0.32), GOLD, [0, 0.33, 0], [0, 0, 0], [1.1, 0.45, 0.68]], ...[[-0.22, 0.45, 0.08], [0.02, 0.5, 0.1], [0.24, 0.45, 0.02], [0.1, 0.48, -0.1]].map(([x, y, z], i) => coin(x, y, z, [1 + i * 0.2, 0, 0.5 - i * 0.3])),
+      ]), 0.4, 0.4],
+      ice: [() => solid([
+        [box(0.66, 0.66, 0.66, 0.1), ICE, [0, 0.33, 0]], [box(0.42, 0.42, 0.02, 0.01), 0xd6f0ff, [0, 0.33, 0.33]], [box(0.02, 0.42, 0.42, 0.01), 0x5fb4ec, [0.33, 0.33, 0]],
+        [box(0.02, 0.42, 0.42, 0.01), 0x5fb4ec, [-0.33, 0.33, 0]], [box(0.44, 0.02, 0.44, 0.01), 0xffffff, [0, 0.66, 0]],
+        [pill(0.03, 0.18), 0xffffff, [-0.08, 0.42, 0.345], [0, 0, -0.8]], [pill(0.025, 0.08), 0xffffff, [0.06, 0.32, 0.345], [0, 0, -0.8]],
+      ]), 0.6, 0.45],
+      pine: [() => solid([[cyl(0.1, 0.13, 0.4), WOOD, [0, 0.12, 0]], ...pineLayers(0.6, 1.3, 3)]), 0],
+      candy: [() => solid([
+        [ball(0.27), RED, [0, 0, 0]], ...[-0.9, -0.3, 0.3, 0.9].map((a) => [torus(0.262, 0.03), 0xffffff, [0, 0, 0], [0, H + a, 0]]),
+        ...SIDES.map((s) => [cone(0.21, 0.3, 9), GREEN, [0.38 * s, 0, 0], [0, 0, H * s], [1, 1, 0.55]]), ...SIDES.map((s) => [torus(0.07, 0.03), 0xffffff, [0.26 * s, 0, 0], [0, H, 0]]),
+      ]), 0.35, 0.3],
+      receipt: [() => solid([
+        [extrude([[-0.32, 0.55], [0.32, 0.55], [0.32, -0.5], [0.21, -0.42], [0.11, -0.5], [0, -0.42], [-0.11, -0.5], [-0.21, -0.42], [-0.32, -0.5]], 0.05), 0xffffff, [0, 0, 0]],
+        ...[0.4, 0.27, 0.14].flatMap((y, i) => [[box(0.26 - i * 0.03, 0.045, 0.02, 0.005), STEEL, [-0.11, y, 0.03]], [box(0.11, 0.045, 0.02, 0.005), STEEL, [0.19, y, 0.03]]]),
+        [box(0.5, 0.02, 0.02, 0.005), COAL, [0, 0.04, 0.03]], ...baht(-0.17, 0.04, 0.13, RED),
+      ]), 0.35, 0.1],
+      moneybag: [() => solid([
+        [ball(0.4), 0xc99a4b, [0, 0, 0], [0, 0, 0], [1, 0.95, 0.85]], [cone(0.27, 0.34, 20), 0xc99a4b, [0, 0.35, 0]], [torus(0.12, 0.04), RED, [0, 0.42, 0], [H, 0, 0]],
+        [cone(0.2, 0.22, 9), 0xc99a4b, [0, 0.55, 0], [Math.PI, 0, 0]], ...baht(-0.02, 0.35, 0.16, 0xffffff), coin(0.38, -0.3, 0.22, [0.2, 0, 0]), coin(0.4, -0.25, 0.22, [0.3, 0, 0.2]), coin(-0.36, -0.3, 0.25, [1.2, 0, 0.3]),
+      ]), 0.2],
+      fire: [() => solid([[flameShape(1), 0xf0401f, [0, 0, 0]], [flameShape(0.72), FLAME, [0, -0.09, 0.07]], [flameShape(0.42), SUN, [0, -0.2, 0.14]]]), 0.25, 0.05],
+      scarf: [() => solid([
+        [torus(0.32, 0.13), RED, [0, 0.3, 0], [H - 0.25, 0, 0], [1, 0.8, 1]], ...[[-0.02, -0.12, 0.38, -0.1], [0.2, -0.05, 0.36, 0.25]].flatMap(([x, y, z, tilt], n) => [
+          [box(0.2, 0.62, 0.09), n ? 0xa81e30 : RED, [x, y, z - n * 0.06], [0, 0, tilt]],
+          ...[0.12, -0.02, -0.16].map((dy) => [box(0.205, 0.05, 0.1, 0.01), dy ? 0xffffff : GOLD, [x - Math.sin(tilt) * dy, y + dy, z - n * 0.06], [0, 0, tilt]]),
+          ...[-0.07, 0, 0.07].map((dx) => [box(0.035, 0.1, 0.05, 0.01), GOLD, [x + dx + Math.sin(tilt) * 0.34, y - 0.35 * Math.cos(tilt), z - n * 0.06], [0, 0, tilt]])]),
+      ]), 0.2, 0.55],
+      snowflake: [() => solid(Array.from({ length: 6 }, (_, i) => (i * Math.PI) / 3).flatMap((a) => {
+        const at = (d, w = 0) => [Math.sin(a) * d + Math.cos(a) * w, Math.cos(a) * d - Math.sin(a) * w, 0];
+        return [[pill(0.045, 0.5), 0x6cbcf7, at(0.27), [0, 0, -a]], ...SIDES.flatMap((s) => [[pill(0.036, 0.15), 0x9ad6ff, at(0.36, 0.08 * s), [0, 0, -a - 0.8 * s]], [pill(0.03, 0.09), 0x9ad6ff, at(0.2, 0.06 * s), [0, 0, -a - 0.8 * s]]])];
+      }).concat([[ball(0.09), 0xffffff, [0, 0, 0.02]]])), 0.25, 0.05],
+      shield: [() => solid([
+        [extrude([[-0.42, 0.45], [0, 0.55], [0.42, 0.45], [0.4, 0], [0.24, -0.32], [0, -0.52], [-0.24, -0.32], [-0.4, 0]], 0.12), GOLD, [0, 0, 0]],
+        [extrude([[-0.34, 0.37], [0, 0.46], [0.34, 0.37], [0.32, 0.01], [0.19, -0.26], [0, -0.42], [-0.19, -0.26], [-0.32, 0.01]], 0.14), 0x2f7bd0, [0, 0, 0.02]],
+        [starGeometry(0.22, 0.08), 0xffffff, [0, 0.03, 0.1]],
+      ]), 0.35, 0.05],
+      die: [() => solid([
+        [box(0.62, 0.62, 0.62, 0.09), VIOLET, [0, 0, 0]], [starGeometry(0.22, 0.03), SUN, [0, 0, 0.31]],
+        ...[-0.16, 0, 0.16].map((d) => [ball(0.062), 0xffffff, [-0.31, d, d], [0, 0, 0], [0.3, 1, 1]]), ...SIDES.flatMap((s) => SIDES.map((t) => [ball(0.062), 0xffffff, [0.15 * s, 0.31, 0.15 * t], [0, 0, 0], [1, 0.3, 1]])),
+        ...[[0.5, 0.45], [-0.5, 0.5], [0.55, -0.3]].map(([x, y]) => [starGeometry(0.09, 0.03), SUN, [x, y, 0.1]]),
+      ]), 0.55, 0.45],
+      toll: [() => solid([
+        [cyl(0.045, 0.05, 1), WOOD, [0, 0, -0.05]], [ball(0.22), 0xffffff, [0, -0.48, 0], [0, 0, 0], [1.3, 0.45, 1]], [box(0.86, 0.52, 0.08), RED, [0, 0.3, 0]], [box(0.77, 0.43, 0.09), GOLD, [0, 0.3, 0.01]],
+        ...SIDES.map((s) => [box(0.05, 0.3, 0.05, 0.01), COAL, [-0.17, 0.3, 0.06], [0, 0, 0.75 * s]]), ...digit(2, 0.17, 0.3, 0.06, 0.12, COAL),
+      ]), 0.2, 0.1],
+      snowball: [() => solid([
+        [ball(0.36), 0xd9e8fb, [0.12, 0.08, 0]], ...[[-0.36, -0.2, 0.09], [-0.52, -0.02, 0.06], [-0.3, -0.42, 0.06], [-0.6, -0.34, 0.05]].map(([x, y, r]) => [ball(r), 0xb9d3f3, [x, y, 0]]),
+        ...[0.28, 0.02].map((y) => [pill(0.02, 0.22), ICE, [-0.42, y + 0.05, 0], [0, 0, -1.1]]),
+      ]), 0, 0.1],
+      trophy: [() => mesh(trophy(GOLD), painted), 0.3], house: [house, 0.5, 0.25], hotel: [hotel, 0.35, 0.25],
+      bank: [() => solid([
+        [box(0.96, 0.08, 0.5, 0.01), 0xc9d3e2, [0, 0.04, 0]], [box(0.86, 0.07, 0.44, 0.01), 0xe6ecf5, [0, 0.11, 0]], [box(0.74, 0.44, 0.3, 0.01), 0xb4c0d3, [0, 0.36, -0.03]],
+        ...[-0.33, -0.11, 0.11, 0.33].map((x) => [cyl(0.05, 0.055, 0.42), 0xffffff, [x, 0.36, 0.17]]), [box(0.9, 0.07, 0.48, 0.01), 0xe6ecf5, [0, 0.6, 0]],
+        [extrude([[-0.48, 0], [0.48, 0], [0, 0.28]], 0.46), RED, [0, 0.64, 0]], [cyl(0.085, 0.085, 0.04), GOLD, [0, 0.73, 0.24], [H, 0, 0]],
+      ]), 0.35, 0.2],
+      broke: [() => solid([
+        ...[[-0.3, 0.42, 0.4, 0x5fbf7f], [0.26, 0.5, -0.5, 0x6fa8dc], [0.02, 0.05, 0.15, 0x5fbf7f], [-0.34, -0.3, -0.35, 0xd98cb3], [0.36, -0.22, 0.5, 0x5fbf7f]].flatMap(([x, y, tilt, color]) => [
+          [box(0.46, 0.25, 0.03, 0.01), color, [x, y, 0], [0.2, 0.2, tilt]], [ball(0.075), 0xffffff, [x, y, 0.01], [0, 0, 0], [1, 1, 0.35]]]),
+        ...[[-0.04, 0.42], [0.42, 0.14], [-0.42, 0.06], [0.03, -0.38]].map(([x, y], i) => coin(x, y, 0.08, [H, 0, 0.4 * i], 0.09)),
+      ]), 0.1, 0.05],
+      village: [() => cluster([house(), -0.16, 0, 0.05, 0.3], [house(), 0.13, 0, 0.12, -0.2], [house(), 0, 0, -0.2, 0.1, 1.15], [solid(pineLayers(0.09, 0.24, 2)), 0.26, -0.03, -0.1], [solid(pineLayers(0.08, 0.2, 2)), -0.28, -0.03, -0.12]), 0.1, 0.3],
+      dice: [() => {
+        const [a, b] = [die("#cf1f35"), die("#12843f")];
+        a.rotation.set(0.25, 0.6, 0.15);
+        const g = cluster([a, -0.42, 0, 0.1], [b, 0.44, 0.12, -0.1]);
+        a.rotation.set(0.2, 0.5, 0.2); b.rotation.set(-0.3, -0.5, -0.25);
+        return g;
+      }, 0, 0.45],
+      shop: [() => solid([
+        [box(0.9, 0.34, 0.4, 0.02), 0x8a5a34, [0, 0.17, 0]], [box(0.96, 0.05, 0.46, 0.01), PALE, [0, 0.36, 0]], ...SIDES.map((s) => [cyl(0.03, 0.03, 0.8), WOOD, [0.42 * s, 0.56, 0.1]]),
+        ...Array.from({ length: 6 }, (_, i) => [box(0.172, 0.04, 0.56, 0.01), i % 2 ? 0xffffff : RED, [-0.43 + i * 0.172, 0.95, 0.03], [0.45, 0, 0]]),
+        ...Array.from({ length: 6 }, (_, i) => [ball(0.086), i % 2 ? 0xffffff : RED, [-0.43 + i * 0.172, 0.82, 0.28], [0, 0, 0], [1, 0.8, 0.35]]),
+        ...gift(-0.24, 0, 0.2, GREEN, GOLD, 0.3).map(([g, c, p, r]) => [g, c, [p[0], p[1] + 0.38, p[2]], r]), [ball(0.09), SUN, [0.02, 0.47, 0.05]], ...gift(0.26, 0, 0.17, RED, 0xffffff, -0.3).map(([g, c, p, r]) => [g, c, [p[0], p[1] + 0.38, p[2]], r]),
+      ]), 0.35, 0.12],
+      laugh: [() => mesh(head(0xf2f7ff, [
+        ...SIDES.flatMap((s) => [arc(0.16 * s, 0.05, 0.075, true), [ball(0.055), 0x59b8ff, [0.31 * s, 0, 0.3], [0, 0, 0.5 * s], [0.8, 1.4, 0.7]], [ball(0.05), 0xffa3ad, [0.25 * s, -0.1, 0.33], [0, 0, 0], [1, 0.7, 0.4]]]),
+        [extrude([[-0.19, 0], [0.19, 0], [0.15, -0.12], [0, -0.19], [-0.15, -0.12]], 0.08), 0x7a1522, [0, -0.13, 0.385]], [box(0.3, 0.04, 0.03, 0.01), 0xffffff, [0, -0.145, 0.43]],
+      ]), painted), 0.12, 0.05],
+      cry: [() => mesh(head(0xf2f7ff, [
+        ...SIDES.flatMap((s) => [arc(0.16 * s, 0.06, 0.07, false), [pill(0.045, 0.24), 0x3f9ff0, [0.17 * s, -0.15, 0.37]], [ball(0.062), 0x3f9ff0, [0.17 * s, -0.3, 0.35]]]),
+        [torus(0.09, 0.03, Math.PI), COAL, [0, -0.28, 0.36]],
+      ]), painted), 0.12, 0.05],
+      clap: [() => solid([...mitten(-1), ...mitten(1)]), 0.15, 0.05],
+      angry: [() => mesh(head(0xff9a8a, [
+        ...SIDES.flatMap((s) => [[ball(0.05), COAL, [0.16 * s, 0.03, 0.38]], [box(0.18, 0.045, 0.05, 0.01), COAL, [0.16 * s, 0.13, 0.4], [0, 0, 0.45 * s]]]),
+        [torus(0.09, 0.03, Math.PI), COAL, [0, -0.25, 0.37]],
+      ]), painted), 0.12, 0.05],
+      gold: [() => mesh(medal(GOLD, 1), painted), 0.15, 0.05], silver: [() => mesh(medal(0xc3cddb, 2), painted), 0.15, 0.05], bronze: [() => mesh(medal(0xc98046, 3), painted), 0.15, 0.05],
+    };
+
+    const SHARP = CELL * 4, FILL = 0.94;
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    renderer.setSize(SHARP, SHARP, false);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    const scene = new THREE.Scene(), camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 50);
+    const light = (color, power, ...at) => { const l = new THREE.DirectionalLight(color, power); l.position.set(...at); return l; };
+    scene.add(new THREE.AmbientLight(0xd6e2ff, 0.9), new THREE.HemisphereLight(0xffffff, 0x6a78a8, 0.9), light(0xfff3e2, 2.6, -3, 5, 6), light(0x9fc4ff, 1.2, 5, 1, -3));
+    const sheet = Object.assign(document.createElement("canvas"), { width: COLUMNS * CELL, height: ROWS * CELL }), pen = sheet.getContext("2d");
+    pen.imageSmoothingQuality = "high";
+    /** กรอบภาพจริงของโมเดลเมื่อมองจากกล้อง */
+    function frame(model) {
+      const area = new THREE.Box2(), v = new THREE.Vector3();
+      camera.updateMatrixWorld();
+      model.updateMatrixWorld(true);
+      model.traverse((m) => {
+        const at = m.geometry?.attributes.position;
+        for (let i = 0; i < (at?.count ?? 0); i++) { v.fromBufferAttribute(at, i).applyMatrix4(m.matrixWorld).applyMatrix4(camera.matrixWorldInverse); area.expandByPoint(new THREE.Vector2(v.x, v.y)); }
+      });
+      return area;
+    }
+    ART.forEach((name, i) => {
+      if (!MODELS[name]) throw new Error("ยังไม่มีโมเดล " + name);
+      const [make, yaw, pitch = 0.18] = MODELS[name], model = new THREE.Group();
+      model.add(make());
+      model.rotation.y = yaw;
+      scene.add(model);
+      camera.position.set(0, Math.sin(pitch) * 10, Math.cos(pitch) * 10);
+      camera.lookAt(0, 0, 0);
+      const area = frame(model), mid = area.getCenter(new THREE.Vector2()), size = area.getSize(new THREE.Vector2()), half = Math.max(size.x, size.y) / 2 / FILL;
+      Object.assign(camera, { left: mid.x - half, right: mid.x + half, top: mid.y + half, bottom: mid.y - half });
+      camera.updateProjectionMatrix();
+      renderer.render(scene, camera);
+      pen.drawImage(renderer.domElement, (i % COLUMNS) * CELL, Math.floor(i / COLUMNS) * CELL, CELL, CELL);
+      scene.remove(model);
+    });
+    document.body.append(sheet);
+    window.sheetUrl = document.getElementById("save").href = sheet.toDataURL("image/webp", 0.9);
+  </script>
+</body>
+</html>

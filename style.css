@@ -21,6 +21,17 @@ button.primary { background: linear-gradient(135deg, #d42f45, #a3182a); border-c
 .status.offline { background: #96701c; }
 .status.error { background: #a83232; }
 
+.ico { width: 1.15em; height: 1.15em; vertical-align: -.2em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pips { fill: #fff; stroke: none; }
+.pips circle { fill: #a3182a; }
+.art { display: inline-block; width: 1.4em; height: 1.4em; vertical-align: -.35em; background: url(icons.webp) 0 0 / 700% 700%; }
+#messages .art, #quick .art, .bubble .art { width: 2.2em; height: 2.2em; vertical-align: middle; }
+.dot .art { width: 1.65em; height: 1.65em; }
+.led { display: inline-block; width: .65em; height: .65em; border-radius: 50%; background: #ff5a5a; }
+.led.on { background: #3ddc84; }
+#stale { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 25; width: max-content; max-width: min(620px, 94vw); padding: 10px 12px; display: flex; align-items: center; gap: 10px; border-color: var(--gold); background-color: rgba(var(--night), .97); }
+#stale button { flex: none; }
+
 .panel { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(420px, 94vw); max-height: 94vh; overflow: auto;
   padding: 24px; display: grid; gap: 12px; }
 .panel, #controls { background-image: var(--candy); background-size: 100% 6px; background-repeat: no-repeat; }
@@ -31,7 +42,7 @@ button.primary { background: linear-gradient(135deg, #d42f45, #a3182a); border-c
 #roomCode { font-size: 32px; letter-spacing: 6px; text-align: center; color: var(--gold); }
 #seats { list-style: none; padding: 0; display: grid; gap: 8px; }
 #seats li { display: flex; gap: 8px; align-items: center; }
-#seats li span:last-of-type { margin-left: auto; }
+#seats .state { margin-left: auto; }
 #hostControls { display: grid; gap: 8px; }
 
 /* HUD ปล่อยคลิกทะลุไปหมุนกล้องได้ ยกเว้นตัวกล่อง */
@@ -85,7 +96,8 @@ nav { top: 10px; right: 10px; display: flex; gap: 6px; }
 #maps button[data-preview] span { position: absolute; right: 4px; bottom: 4px; padding: 2px 6px; border-radius: 8px; background: rgba(var(--night), .75); font-size: 13px; }
 #maps button[data-map] { padding: 6px 8px 8px; text-align: left; }
 #maps button b, #maps button small { display: block; }
-#maps .picked b::after { content: " ✓"; color: var(--gold); }
+#maps b .ico { display: none; color: var(--gold); }
+#maps .picked b .ico { display: inline-block; }
 #maps small { opacity: .85; line-height: 1.35; }
 #maps img, #mapView img { display: block; width: 100%; height: auto; }
 #mapView { position: fixed; inset: 0; margin: auto; width: min(720px, 94vw); height: fit-content; max-height: 94vh; overflow-y: auto; padding: 14px; z-index: 30; background-color: rgba(var(--night), .97); box-shadow: 0 0 0 100vmax #0009; }
