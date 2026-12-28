@@ -4,6 +4,8 @@ button, input, select { min-height: 44px; }
 .status { top: calc(6px + env(safe-area-inset-top, 0px)); bottom: auto; left: 50%; transform: translateX(-50%); z-index: 20; }
 .status.online { display: none; }
 
+#lobby h1 { font-size: 25px; white-space: nowrap; }
+
 /* ห้องรอ */
 #room { inset: 0; transform: none; width: 100%; max-height: none; border-radius: 0; padding: 18px 16px 0; display: flex; flex-direction: column; gap: 10px; }
 #room > * { flex: none; }
@@ -20,6 +22,8 @@ button, input, select { min-height: 44px; }
 #roomFoot { order: 2; margin: auto -16px 0; padding: 10px 124px calc(10px + var(--safe-b)) 16px; background: rgb(var(--night)); border-top: 1px solid var(--frost); }
 #start { min-height: 48px; box-shadow: none; }
 #waiting { min-height: 48px; display: flex; align-items: center; }
+
+#stale { top: calc(6px + env(safe-area-inset-top, 0px)); width: calc(100vw - 16px); max-width: none; font-size: 14px; }
 
 /* แถบบน */
 #turnInfo { top: 8px; left: 8px; right: 124px; height: 48px; padding: 0 12px; transform: none; display: grid; align-content: center; font-size: 15px; line-height: 1.35; }

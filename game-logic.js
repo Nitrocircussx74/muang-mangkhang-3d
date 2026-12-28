@@ -1,5 +1,5 @@
 /* กติกาล้วน: ไม่แตะ DOM หรือเครือข่าย · state เป็น JSON ล้วน · เปลี่ยนได้ผ่าน apply() เท่านั้น */
-(function (root) {
+(function rules(root) {
   "use strict";
 
   const GO_SALARY = 200, LAP_BONUS = 100, MAX_SALARY = 600, START_CASH = 1500, JAIL_FINE = 50, HOTEL = 4, FOREST_BUDGET = 400;
@@ -95,14 +95,14 @@
 
   // ---------- กล่องของขวัญและการ์ดถุงเท้า ----------
   const GIFTS = [
-    { icon: "🍬", label: "รับ ฿50", gain: 50 },
-    { icon: "🧾", label: "ปรับ ฿50", pay: 50 },
-    { icon: "🎁", label: "รับ ฿100", gain: 100 },
-    { icon: "🧊", label: "ปรับ ฿100", pay: 100 },
-    { icon: "💰", label: "รับ ฿200", gain: 200 },
-    { icon: "🔥", label: "ปรับ ฿150", pay: 150 },
-    { icon: "🧣", label: "ผ้าห่มวิเศษ", jailCard: true },
-    { icon: "❄️", label: "ปรับ ฿200", pay: 200 },
+    { icon: "candy", label: "รับ ฿50", gain: 50 },
+    { icon: "receipt", label: "ปรับ ฿50", pay: 50 },
+    { icon: "gift", label: "รับ ฿100", gain: 100 },
+    { icon: "ice", label: "ปรับ ฿100", pay: 100 },
+    { icon: "moneybag", label: "รับ ฿200", gain: 200 },
+    { icon: "fire", label: "ปรับ ฿150", pay: 150 },
+    { icon: "scarf", label: "ผ้าห่มวิเศษ", jailCard: true },
+    { icon: "snowflake", label: "ปรับ ฿200", pay: 200 },
   ];
   const FUND = [
     { text: "ชนะประกวดแต่งบ้านคริสต์มาส รับ 100", gain: 100 },
@@ -121,10 +121,10 @@
   const LOANS = [200, 500], LOAN_RATE = 0.2, LOAN_TURNS = 8;
   const MAX_ITEMS = 3, SHIELD_FROM = 100;
   const ITEMS = {
-    shield: { icon: "🛡️", name: "บัตรฟรีค่าผ่านทาง", price: 150, followsToll: true, note: `ใช้เองเมื่อเจอค่าผ่านทาง ฿${SHIELD_FROM} ขึ้นไป 1 ครั้ง · ราคาขึ้นตามตัวคูณค่าผ่านทาง` },
-    dice: { icon: "🎯", name: "ลูกเต๋าวิเศษ", price: 200, note: "เลือกแต้มเอง 2–12 แทนการทอย ไม่นับเป็นเบิ้ล" },
-    sign: { icon: "💰", name: "ป้ายค่าผ่านทาง x2", price: 150, note: "ติดที่ดินของคุณ คนถัดไปที่ตกจ่าย 2 เท่า 1 ครั้ง" },
-    snow: { icon: "❄️", name: "ลูกหิมะ", price: 100, note: "ปาใส่คู่แข่งให้หยุด 1 ตา คนที่เพิ่งโดนต้องได้เล่นก่อนถึงโดนซ้ำ" },
+    shield: { icon: "shield", name: "บัตรฟรีค่าผ่านทาง", price: 150, followsToll: true, note: `ใช้เองเมื่อเจอค่าผ่านทาง ฿${SHIELD_FROM} ขึ้นไป 1 ครั้ง · ราคาขึ้นตามตัวคูณค่าผ่านทาง` },
+    dice: { icon: "die", name: "ลูกเต๋าวิเศษ", price: 200, note: "เลือกแต้มเอง 2–12 แทนการทอย ไม่นับเป็นเบิ้ล" },
+    sign: { icon: "toll", name: "ป้ายค่าผ่านทาง x2", price: 150, note: "ติดที่ดินของคุณ คนถัดไปที่ตกจ่าย 2 เท่า 1 ครั้ง" },
+    snow: { icon: "snowball", name: "ลูกหิมะ", price: 100, note: "ปาใส่คู่แข่งให้หยุด 1 ตา คนที่เพิ่งโดนต้องได้เล่นก่อนถึงโดนซ้ำ" },
   };
 
   function shuffle(n, rng) {
@@ -559,8 +559,8 @@
     .map(({ id, worth }) => ({ id, worth }));
   function declareWinner(s, id, why) {
     s.winner = id; s.phase = "over"; s.debts = []; s.auction = null;
-    say(s, "🏆 " + s.players[id].name + " ชนะ" + why);
-    announce(s, "win", "🏆 " + s.players[id].name + " ชนะ" + why, { by: id, why: alive(s).length === 1 ? "last" : "worth", ranking: ranking(s) });
+    say(s, s.players[id].name + " ชนะ" + why);
+    announce(s, "win", s.players[id].name + " ชนะ" + why, { by: id, why: alive(s).length === 1 ? "last" : "worth", ranking: ranking(s) });
   }
   function checkWinner(s) {
     const left = alive(s);
@@ -729,7 +729,7 @@
         say(s, text); announce(s, "loan", text); break;
       }
       case "shop": {
-        const item = ITEMS[action.item], text = p.name + " ซื้อ" + item.name + " " + item.icon;
+        const item = ITEMS[action.item], text = p.name + " ซื้อ" + item.name;
         p.cash -= itemPrice(s, action.item); p.items = [...itemsOf(p), action.item]; s.shopped = true;
         say(s, text); announce(s, "item", text); break;
       }
@@ -823,6 +823,7 @@
   }
 
   const Game = {
+    source: () => String(rules),
     BOARD, BOARDS, LAKE, boardOf, sinkRound, isSunk, isCracked, ahead, MELT, HOTEL, GROUPS, GIFTS, JAIL_FINE, salaryFor, nextSalary, assignCharacters, createGame, apply, can, actor, botAction, timeoutAction, leaveStorm, canRaise,
     rent, tollRate, owned, level, netWorth, raisable, redeemCost, takeoverPrice, priceWithHouse, isDeed,
     ITEMS, itemPrice, MAX_ITEMS, LOANS, LOAN_TURNS, loanDue, itemsOf, hasSign, beforeFirstRoll,

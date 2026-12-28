@@ -1,9 +1,10 @@
 /* PeerJS + ห้อง · Host ถือ state จริง เครื่องเพื่อนส่งได้แค่ "คำสั่ง" แล้วรับภาพรวมกลับ */
-(function () {
+(function network() {
   "use strict";
 
   const PREFIX = "muangmk3d-", MAX_SEATS = 6;
-  const PING_MS = 3000, TIMEOUT_MS = 15000, BOT_MS = 900, ANIM_MS = 4000, FALL_MS = 7000, AUTO_MS = 8000, AUTO_PHASES = ["takeover", "end", "fork"], STEP_MS = 300, MELT_MS = 3500, RETRY_MS = 3000, MAX_RETRY = 30, FAST_BOT_MS = 250;
+  const PING_MS = 3000, TIMEOUT_MS = 15000, FALL_MS = 7000, AUTO_MS = 8000, AUTO_PHASES = ["takeover", "end", "fork"], MELT_MS = 3500, RETRY_MS = 3000, MAX_RETRY = 30, FAST_BOT_MS = 250;
+  const PACE = { person: { think: 900, roll: 4000, step: 300 }, bot: { think: 500, roll: 2600, step: 180 } };
   const BOT_NAMES = ["เอลฟ์จิ๋ว", "ลุงหิมะ", "กวางแดง", "ป้าคุกกี้", "กวินน้อย"], BOT_LEVELS = ["normal", "hard"], CHARACTERS = 6;
   const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -11,6 +12,14 @@
     Array.from(crypto.getRandomValues(new Uint32Array(n)), (x) => ALPHABET[x % ALPHABET.length]).join("");
   const cleanName = (name) => String(name || "").trim().slice(0, 16) || "ผู้เล่น";
   const cleanCode = (code) => String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+
+  /** ลายนิ้วมือของโค้ดกติกาและโปรโตคอล เครื่องที่ค่าไม่ตรงกันคือเปิดเว็บคนละรุ่น */
+  function fingerprint(text) {
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    return (hash >>> 0).toString(36);
+  }
+  const BUILD = fingerprint(Game.source() + String(network));
 
   const CHAT_LENGTH = 120, CHAT_KEEP = 50, CHAT_BURST = 5, CHAT_WINDOW_MS = 10000;
   const cleanChat = (text) => (typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, CHAT_LENGTH) : "");
@@ -68,7 +77,7 @@
     let size = saved?.size || game?.size || "large";
     let turnLimit = saved?.turnLimit || 0;
     let botLevel = saved?.botLevel || "normal", fast = false;
-    let deadline = 0, clockKey = "", clockTimer = null, sceneMs = 0;
+    let deadline = 0, clockKey = "", clockTimer = null, sceneMs = 0, brisk = false;
     const links = new Map(); // conn -> { token, seen }
     let peer = null, botTimer = null, retries = 0, closed = false;
     let chat = [];
@@ -80,9 +89,9 @@
     const seatOf = (token) => seats.findIndex((s) => s.token === token);
     const onlyBotsLeft = () => !!game && game.phase !== "over" && game.players.every((p) => p.bankrupt || seats[p.id].bot);
     const view = (you) => ({
-      code: roomCode, you, isHost: you === 0, size, maxRounds, botLevel, fast, onlyBotsLeft: onlyBotsLeft(),
+      code: roomCode, you, isHost: you === 0, size, maxRounds, botLevel, fast, brisk, onlyBotsLeft: onlyBotsLeft(),
       timeLeft: deadline ? Math.max(0, deadline - Date.now()) : null,
-      seats: seats.map(({ name: n, bot, robot, connected, character }) => ({ name: n, bot, robot, connected, character })),
+      seats: seats.map(({ name: n, bot, robot, connected, character, stale }) => ({ name: n, bot, robot, connected, character, stale: !!stale && connected })),
       game: game && { ...game, decks: undefined }, // ไม่เปิดลำดับการ์ดให้ใครเห็น
     });
 
@@ -168,8 +177,8 @@
       const auto = !!game && AUTO_PHASES.includes(game.phase);
       if ((!turnLimit && !auto) || id === null || seats[id].bot) { deadline = 0; clockKey = ""; return; }
       const next = [id, game.phase, game.rollSeq, game.auction?.bid, game.auction?.bidders.length].join(":");
-      if (next !== clockKey) { clockKey = next; deadline = Date.now() + (auto ? AUTO_MS + sceneMs : turnLimit * 1000 + ANIM_MS) + fallTime(); }
-      clockTimer = setTimeout(() => act(id, Game.timeoutAction(game)), Math.max(BOT_MS, deadline - Date.now()));
+      if (next !== clockKey) { clockKey = next; deadline = Date.now() + (auto ? AUTO_MS + sceneMs : turnLimit * 1000 + PACE.person.roll) + fallTime(); }
+      clockTimer = setTimeout(() => act(id, Game.timeoutAction(game)), Math.max(PACE.person.think, deadline - Date.now()));
     }
     const fallTime = () => (game.events || []).filter((e) => e.kind === "bankrupt").length * FALL_MS;
     function scheduleBot() {
@@ -178,18 +187,19 @@
       const id = Game.actor(game);
       if (id === null || !seats[id].bot) return;
       const think = seats[id].robot && botLevel === "hard" ? BotHard.action : Game.botAction;
-      const pause = fast && onlyBotsLeft() ? FAST_BOT_MS : Math.max(BOT_MS, sceneMs);
+      const pause = fast && onlyBotsLeft() ? FAST_BOT_MS : Math.max(PACE.bot.think, sceneMs);
       botTimer = setTimeout(() => act(id, think(game)), pause + fallTime());
     }
-    function sceneTime(before, after) {
+    function sceneTime(before, after, pace) {
       const steps = after.walk && after.walk.seq !== before.walk?.seq ? after.walk.path.length : 0;
       const melting = after.events.some((e) => e.kind === "melt");
-      return (before.rollSeq === after.rollSeq ? 0 : ANIM_MS) + steps * STEP_MS + (melting ? MELT_MS : 0);
+      return (before.rollSeq === after.rollSeq ? 0 : pace.roll) + steps * pace.step + (melting ? MELT_MS : 0);
     }
     function act(id, action) {
       const result = Game.apply(game, id, action);
       if (!result.ok) return false;
-      sceneMs = sceneTime(game, result.state);
+      brisk = seats[id].bot;
+      sceneMs = sceneTime(game, result.state, brisk ? PACE.bot : PACE.person);
       game = result.state;
       sync();
       return true;
@@ -266,7 +276,8 @@
       links.set(conn, { token: seats[i].token, seen: Date.now() });
       seats[i].connected = true;
       seats[i].bot = false;
-      send(conn, { t: "welcome", token: seats[i].token });
+      seats[i].stale = msg.build !== BUILD;
+      send(conn, { t: "welcome", token: seats[i].token, build: BUILD });
       if (chat.length) send(conn, { t: "chat", items: chat, history: true });
       sync();
     }
@@ -354,6 +365,7 @@
         clockKey = "";
         fast = false;
         sceneMs = 0;
+        brisk = false;
         game = Game.createGame(seats.map((s) => s.name), { maxRounds, size, characters: seats.map((s) => s.character) });
         sync();
       },
@@ -372,7 +384,7 @@
   }
 
   // ---------- ผู้ร่วมเล่น ----------
-  function joinRoom({ code, name, onView, onStatus, onChat, onVoice }) {
+  function joinRoom({ code, name, onView, onStatus, onChat, onVoice, onStale }) {
     const key = "mm3_token_" + code;
     const allowChat = chatLimiter();
     let peer = null, conn = null, lastSeen = Date.now(), version = 0, closed = false, retryTimer = null;
@@ -456,7 +468,7 @@
         conn = c;
         c.on("open", () => {
           const sameTab = store.get("sessionStorage", key);
-          c.send({ t: "hello", name: cleanName(name), token: sameTab || store.get("localStorage", key), sameTab: !!sameTab });
+          c.send({ t: "hello", build: BUILD, name: cleanName(name), token: sameTab || store.get("localStorage", key), sameTab: !!sameTab });
         });
         c.on("data", onData);
         c.on("error", (err) => {
@@ -478,6 +490,7 @@
         store.set("localStorage", key, msg.token);
         onStatus("online", "เชื่อมต่อกับ Host แล้ว");
         joined = true;
+        onStale(msg.build !== BUILD);
         if (mic) conn.send({ t: "mic", on: true });
         callHostWhenVoiceNeeded();
       } else if (msg.t === "view") {

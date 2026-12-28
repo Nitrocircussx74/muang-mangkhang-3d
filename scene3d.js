@@ -4,18 +4,18 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
-const Game = window.Game;
+const { Game, Icons } = window;
 const COLORS = [0xff5a3c, 0x2f9bff, 0x21c07a, 0xb15cff, 0xffd23f, 0xff5fc0];
 const CORNER = 1.6, TOP = 0.24, FULL_HALF = CORNER + 4.5;
 const LAKE_RADIUS = 5.7;
 let PER = 10, HALF = FULL_HALF, OUTER = 40, round = false;
-const ICONS = { go: "🎅", station: "🚂", utility: "💡", chance: "🎁", fund: "🧦", tax: "🪵", jail: "🌨", park: "☕", gotojail: "🌪",
-  fork: "🪧", exit: "🏞", wolf: "🐺", chest: "💰", ice: "🧊", lost: "🌲" };
+const ICONS = { go: "santa", station: "train", utility: "bulb", chance: "gift", fund: "stocking", tax: "logs", jail: "cloud", park: "cocoa",
+  gotojail: "tornado", fork: "signpost", exit: "gate", wolf: "wolf", chest: "chest", ice: "ice", lost: "pine" };
 const SNOW = 0xf6faff, GOLD = 0xf2c14e, RED = 0xc8283c, GREEN = 0x1f8a4c, COOKIE = 0xb5713a, WOOD = 0x6b4226, COAL = 0x1c1f2a;
 const BULBS = [0xff4a4a, 0x4dff8a, 0xffd35a, 0x6cc4ff];
 const TREE = { x: 0, z: -1.1, radius: 1.1, height: 2.5 };
 const IDLE_YAW = -Math.PI / 2 + 0.55; // หันหน้าเฉียงเข้าหากล้องตอนยืนพัก
-const STEP_MS = 300, STRIDE_MS = 380, GAP = 1.6;
+const STEP_MS = 300, STRIDE_MS = 380, GAP = 1.6, BRISK = 0.6;
 const SNOWFLAKES = 450, SNOW_AREA = 28, SNOW_TOP = 13;
 const CALM = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const FONT = '"Noto Sans Thai", "Sukhumvit Set", system-ui, sans-serif';
@@ -78,7 +78,7 @@ function snowDrip(ctx, w, y) {
 const TEX_SCALE = 1.5; // วาดในพิกัด 256x416 แล้วขยายให้คม
 function tileTexture(t, { corner, lane }) {
   const w = corner ? 416 : 256, h = 416;
-  return canvasTexture(w * TEX_SCALE, h * TEX_SCALE, (ctx) => {
+  const tex = canvasTexture(w * TEX_SCALE, h * TEX_SCALE, (ctx) => {
     ctx.scale(TEX_SCALE, TEX_SCALE);
     const bg = ctx.createLinearGradient(0, 0, 0, h);
     bg.addColorStop(0, lane ? "#eefaf0" : "#ffffff"); bg.addColorStop(1, corner ? "#ffe9e4" : lane ? "#b9dfc4" : "#e3eefb");
@@ -90,8 +90,7 @@ function tileTexture(t, { corner, lane }) {
       ctx.fillStyle = Game.GROUPS[t.group].color; ctx.fillRect(0, 0, w, 100);
       snowDrip(ctx, w, 104);
     } else {
-      ctx.fillStyle = "#15202b";
-      ctx.font = `110px ${FONT}`; ctx.fillText(ICONS[t.type], w / 2, corner ? 140 : 100);
+      Icons.draw(ctx, ICONS[t.type], w / 2, corner ? 124 : 104, corner ? 200 : 164, () => { tex.needsUpdate = true; });
     }
     ctx.strokeStyle = corner ? "#b3202e" : "#1c5a3c"; ctx.lineWidth = 7; ctx.strokeRect(3.5, 3.5, w - 7, h - 7);
     ctx.fillStyle = "#101a2e";
@@ -102,6 +101,7 @@ function tileTexture(t, { corner, lane }) {
     if (value) fitText(ctx, "฿" + value, w / 2, 340, w - 60, 52, 800);
     if (t.type === "go") fitText(ctx, "ครบรอบรับ ฿200–600", w / 2, 340, w - 40, 40, 800);
   });
+  return tex;
 }
 
 // ---------- โมเดล ----------
@@ -388,6 +388,12 @@ function hotel() {
   g.add(mesh(body, painted), mesh(lit, glow));
   return g;
 }
+
+const trophy = (metal = GOLD) => once("trophy" + metal, () => sculpt([
+  [cyl(0.26, 0.12, 0.34), metal, [0, 0.42, 0]], [cyl(0.29, 0.27, 0.05), metal, [0, 0.6, 0]],
+  [cyl(0.04, 0.06, 0.16), metal, [0, 0.18, 0]], [cyl(0.17, 0.2, 0.1), metal, [0, 0.05, 0]],
+  ...SIDES.map((x) => [new THREE.TorusGeometry(0.12, 0.028, 10, 24), metal, [0.27 * x, 0.45, 0]]),
+]));
 
 // ---------- ของตกแต่ง ----------
 function starGeometry(r, depth) {
@@ -726,7 +732,7 @@ function create(container, onPick) {
   const elastic = (p) => (p === 1 ? 1 : 1 - Math.pow(2, -8 * p) * Math.cos(p * 11));
 
   // ---------- กล้อง ----------
-  let follow = true, followed = null;
+  let follow = true, followed = null, pace = 1;
   const homeTarget = new THREE.Vector3(0, 0, 1.3);
   /** จอแนวตั้งมองจากมุมสูงกว่า · width/height คือระยะที่กระดานพอดีด้านนั้น */
   const PORTRAIT = { up: 14.4, back: 7.4, width: 1.14, height: 0.9 };
@@ -745,7 +751,7 @@ function create(container, onPick) {
   function resetCamera() {
     follow = true;
     const from = camera.position.clone(), look = controls.target.clone(), to = homePosition();
-    return tween(600, (p) => {
+    return tween(600 * pace, (p) => {
       const e = p * (2 - p);
       camera.position.lerpVectors(from, to, e);
       controls.target.lerpVectors(look, homeTarget, e);
@@ -812,7 +818,7 @@ function create(container, onPick) {
     token.userData.rest();
     if (CALM) return;
     snowPuff(token.position);
-    await tween(240, (p) => {
+    await tween(240 * pace, (p) => {
       const dip = Math.sin(Math.PI * 2 * p) * (1 - p) * 0.16;
       token.scale.set(tokenScale * (1 + dip), tokenScale * (1 - dip), tokenScale * (1 + dip));
     });
@@ -832,11 +838,11 @@ function create(container, onPick) {
     const token = tokens[id], { pos: to, inJail } = state.players[id];
     const last = path.at(-1) ?? from;
     followed = token;
-    const steps = (list) => stroll(token, list.map((pos) => passing(state, id, pos)), list.length > 14 ? 110 : STEP_MS);
+    const steps = (list) => stroll(token, list.map((pos) => passing(state, id, pos)), list.length > 14 ? 110 : STEP_MS * pace);
     await steps(path);
     if (last === to) return;
-    if (inJail && board[to].type === "jail") return fling(token, spot(state, id, to), 800, 3);
-    if (board[last].slip === to) return fling(token, spot(state, id, to), 900, 0.15);
+    if (inJail && board[to].type === "jail") return fling(token, spot(state, id, to), 800 * pace, 3);
+    if (board[last].slip === to) return fling(token, spot(state, id, to), 900 * pace, 0.15);
     if (state.sunk?.includes(last)) return;
     await steps(Array.from({ length: (to - last + OUTER) % OUTER }, (_, n) => (last + n + 1) % OUTER).filter((pos) => tiles[pos].tile.visible));
   }
@@ -871,11 +877,6 @@ function create(container, onPick) {
     return { group, fall };
   }
   const SPARKS = [0xff3b5c, 0xffc21a, 0x1fae5b, 0x2f7bff, 0xb14dff, 0xff7a1a];
-  const trophy = () => once("trophy", () => sculpt([
-    [cyl(0.26, 0.12, 0.34), GOLD, [0, 0.42, 0]], [cyl(0.29, 0.27, 0.05), GOLD, [0, 0.6, 0]],
-    [cyl(0.04, 0.06, 0.16), GOLD, [0, 0.18, 0]], [cyl(0.17, 0.2, 0.1), GOLD, [0, 0.05, 0]],
-    ...SIDES.map((x) => [new THREE.TorusGeometry(0.12, 0.028, 10, 24), GOLD, [0.27 * x, 0.45, 0]]),
-  ]));
   const sparkDot = () => once("spark", () => {
     const c = Object.assign(document.createElement("canvas"), { width: 32, height: 32 }), pen = c.getContext("2d");
     pen.fillStyle = "#fff"; pen.arc(16, 16, 15, 0, Math.PI * 2); pen.fill();
@@ -982,14 +983,14 @@ function create(container, onPick) {
   async function showRoll(values) {
     const back = [camera.position.clone(), controls.target.clone()];
     const look = new THREE.Vector3(0, 0.6, diceZ + 0.3), k = Math.max(1, 1.1 / camera.aspect);
-    moveCamera(new THREE.Vector3(0, 7.6 * k, 6.5 * k).add(look), look, 450);
+    moveCamera(new THREE.Vector3(0, 7.6 * k, 6.5 * k).add(look), look, 450 * pace);
     dice.forEach((d) => d.scale.setScalar(1.15));
     await rollDice(values);
     window.dispatchEvent(new CustomEvent("dice-result", { detail: values }));
-    await tween(1100, () => {});
+    await tween(1100 * pace, () => {});
     window.dispatchEvent(new CustomEvent("dice-result", { detail: null }));
     dice.forEach((d) => { d.scale.setScalar(1); d.position.y = 0.4; });
-    if (!follow) await moveCamera(back[0], back[1], 450); // ผู้เล่นหมุนกล้องไว้เอง คืนมุมเดิม
+    if (!follow) await moveCamera(back[0], back[1], 450 * pace); // ผู้เล่นหมุนกล้องไว้เอง คืนมุมเดิม
   }
   function rollDice(values) {
     return Promise.all(dice.map((d, i) => {
@@ -998,7 +999,7 @@ function create(container, onPick) {
       const final = faceUp(values[i], Math.random() * Math.PI * 2);
       const axis = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
       const spin = new THREE.Quaternion();
-      return tween(1300, (p) => {
+      return tween(1300 * pace, (p) => {
         const e = 1 - Math.pow(1 - p, 3);
         d.position.lerpVectors(start, end, e);
         d.position.y = end.y + Math.abs(Math.cos(p * Math.PI * 3.5)) * 3 * Math.pow(1 - p, 2);
@@ -1090,7 +1091,8 @@ function create(container, onPick) {
     window.dispatchEvent(new CustomEvent("landed", { detail: pos }));
   }
 
-  async function play(state) {
+  async function play(state, brisk) {
+    pace = brisk ? BRISK : 1;
     const resized = Game.boardOf(state) !== board;
     if (resized) { buildBoard(Game.boardOf(state)); pickRing.visible = false; }
     const fresh = resized || !shown || state.version < shown.version || state.players.length !== shown.players.length;
@@ -1218,13 +1220,14 @@ function create(container, onPick) {
       queue = queue.then(() => celebrate(state)).catch((e) => console.error("ฉากผู้ชนะผิดพลาด", e));
       return queue;
     },
-    /** คืน promise ที่จบเมื่อฉากแสดงถึง state นี้แล้ว · lead คือสิ่งที่ต้องแสดงจบก่อนเริ่มฉาก */
-    update(state, lead) {
+    /** คืน promise ที่จบเมื่อฉากแสดงถึง state นี้แล้ว · brisk เล่นฉากเร็วแบบตาบอท · lead คือสิ่งที่ต้องแสดงจบก่อนเริ่มฉาก */
+    update(state, brisk, lead) {
       pending += 1;
-      queue = queue.then(lead).then(() => play(state)).catch((e) => console.error("ฉาก 3D ผิดพลาด", e)).then(() => { pending -= 1; });
+      queue = queue.then(lead).then(() => play(state, brisk)).catch((e) => console.error("ฉาก 3D ผิดพลาด", e)).then(() => { pending -= 1; });
       return queue;
     },
   };
 }
 
 window.Scene3D = { create };
+export { THREE, TOKENS, IDLE_YAW, RED, GREEN, WOOD, COAL, SIDES, painted, mesh, box, cyl, ball, pill, cone, torus, tube, extrude, sculpt, starGeometry, pineLayers, gift, house, hotel, trophy, die };
