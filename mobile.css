@@ -1,0 +1,105 @@
+/* จอกว้างไม่เกิน 700px · โหลดต่อจาก style.css */
+:root { --controls-h: 168px; --safe-b: env(safe-area-inset-bottom, 0px); --slot: 122px; }
+button, input, select { min-height: 44px; }
+.status { top: calc(6px + env(safe-area-inset-top, 0px)); bottom: auto; left: 50%; transform: translateX(-50%); z-index: 20; }
+.status.online { display: none; }
+
+/* ห้องรอ */
+#room { inset: 0; transform: none; width: 100%; max-height: none; border-radius: 0; padding: 18px 16px 0; display: flex; flex-direction: column; gap: 10px; }
+#room > * { flex: none; }
+#room h1 { font-size: 22px; }
+#room p { margin: 0; }
+#roomCode { font-size: 28px; }
+#seats { margin: 0; }
+#seats li { min-height: 44px; }
+#characters { grid-template-columns: repeat(6, 1fr); gap: 5px; margin: 0; }
+#characters button { padding: 6px 0; font-size: 12px; }
+#room > .leave { order: 1; }
+#roomFoot { order: 2; margin: auto -16px 0; padding: 10px 124px calc(10px + var(--safe-b)) 16px; background: rgb(var(--night)); border-top: 1px solid var(--frost); }
+#start { min-height: 48px; box-shadow: none; }
+#waiting { min-height: 48px; display: flex; align-items: center; }
+
+/* แถบบน */
+#turnInfo { top: 8px; left: 8px; right: 124px; height: 48px; padding: 0 12px; transform: none; display: grid; align-content: center; font-size: 15px; line-height: 1.35; }
+#hud:has(#clock[hidden]) #turnInfo { right: 64px; }
+#turnInfo span { overflow: hidden; text-overflow: ellipsis; }
+#turnInfo .sep { display: none; }
+#turnInfo .round { font-size: 12px; font-weight: 400; color: #eef4ff; }
+#clock { top: 8px; right: 64px; width: 56px; height: 48px; padding: 0; display: grid; place-items: center; font-size: 14px; }
+#menu { display: block; top: 8px; right: 8px; width: 48px; height: 48px; padding: 0; font-size: 22px; }
+nav { display: none; top: 62px; right: 8px; z-index: 9; flex-direction: column; }
+nav.open { display: flex; }
+nav button { min-height: 48px; padding: 0 18px; text-align: left; background: rgb(var(--night)); }
+#openLog { display: block; }
+
+/* แถบผู้เล่น */
+#players { top: 62px; left: 8px; right: 8px; width: auto; max-height: none; overflow: visible; gap: 5px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#players[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#players[data-count="3"], #players[data-count="5"], #players[data-count="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#players .player { position: relative; min-height: 50px; padding: 4px 6px; border-width: 2px; border-radius: 12px; cursor: pointer; }
+#players .player > :not(header, .flags, .bubble), #players header em, #players .voice { display: none; }
+#players header { flex-wrap: wrap; gap: 0 4px; }
+#players header b { flex: 1; font-size: 12px; }
+#players header strong { width: 100%; margin: 0; font-size: 15px; line-height: 1.25; }
+#players .dot { width: 18px; height: 18px; font-size: 11px; }
+#players .flags { display: block; position: absolute; right: 4px; bottom: 5px; font-size: 11px; }
+#players .bubble { position: absolute; top: calc(100% + 5px); left: 0; z-index: 7; width: max-content; max-width: 190px; margin: 0; }
+#players .player:nth-child(3) .bubble, #players .player:last-child .bubble { left: auto; right: 0; }
+
+/* แจ้งเตือนใช้ช่องเดียวใต้แถบผู้เล่น */
+#hud:has(#players[data-count="5"], #players[data-count="6"]) { --slot: 178px; }
+#toast, #landed, #yourTurn, #yourTurn.big { top: var(--slot); left: 50%; right: auto; bottom: auto; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); }
+#toast { padding: 10px 16px; font-size: 16px; }
+#toast[data-kind="card"], #toast[data-kind="win"] { font-size: 17px; }
+#landed { padding: 8px 14px; font-size: 13px; text-align: center; }
+#yourTurn.big { padding: 10px 24px; font-size: 20px; }
+#yourTurn:not(.big), #hud:has(#toast:not([hidden])) #yourTurn,
+#hud:has(#toast:not([hidden]), #yourTurn.big:not([hidden])) #landed { display: none; }
+#rollResult { top: var(--slot); padding: 4px 28px 8px; }
+#rollResult b { font-size: 54px; }
+
+/* ปุ่มเล่นอยู่ล่างจอเสมอ */
+#controls, #controls.center, #controls.debt { top: auto; bottom: 0; left: 0; right: 0; transform: none; width: 100%; max-width: none; min-height: 168px; padding: 14px 12px calc(12px + var(--safe-b)); border-radius: 18px 18px 0 0; background-color: rgba(var(--night), .92); display: grid; align-content: center; gap: 6px; }
+#dice { display: none; }
+#actions { gap: 8px; }
+#actions > button, #controls.center button { flex: 1 1 28%; min-width: 0; min-height: 48px; padding: 6px 8px; font-size: 15px; line-height: 1.25; }
+#actions > button.primary, #controls.center #actions > button.primary { flex: 1 0 100%; min-height: 56px; padding: 10px; font-size: 20px; }
+.builds { gap: 8px; max-height: 104px; }
+.builds button, #controls.center .builds button { flex: 1 1 28%; min-height: 48px; padding: 4px 6px; font-size: 14px; }
+#controls.debt { max-height: 66vh; }
+.assets { max-height: 32vh; }
+#controls.center .assets button { flex: none; min-height: 44px; font-size: 14px; }
+#fast { left: 10px; transform: none; bottom: calc(var(--controls-h) + 10px); min-height: 48px; }
+
+#talk { top: auto; right: 10px; bottom: calc(var(--controls-h) + 10px); display: flex; }
+#talk > button { width: 50px; height: 50px; padding: 0; font-size: 21px; }
+#talk .label { display: none; }
+#hud:has(#market:not([hidden]), #person:not([hidden]), #detail:not([hidden]), #gift:not([hidden]), #log.open) ~ #talk > button,
+#hud:has(#reward:not([hidden]), #fall:not([hidden]), #win:not([hidden])) ~ #talk { display: none; }
+#room:not([hidden]) ~ #talk { right: 12px; bottom: calc(9px + var(--safe-b)); }
+#unread { left: auto; right: -4px; }
+#micHint { position: absolute; bottom: calc(100% + 8px); right: 0; width: 230px; font-size: 14px; }
+
+/* แผ่นเลื่อนขึ้นจากล่างจอ */
+#detail, #market, #person, #gift, #log, #chat { top: auto; bottom: 0; left: 0; right: 0; transform: none; width: 100%; max-height: 72vh; margin: 0; overflow-y: auto; overscroll-behavior: contain; z-index: 8; padding: 16px 16px calc(16px + var(--safe-b)); border-radius: 18px 18px 0 0; background-color: rgba(var(--night), .97); animation: sheetUp .22s ease-out; }
+@keyframes sheetUp { from { transform: translateY(40%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #detail, #market, #person, #gift, #log, #chat { animation: none; } }
+#gift { z-index: 7; }
+#person { display: block; }
+#detail .close, #market > button, #person > button, #closeLog, #chatClose { float: right; width: 48px; min-height: 48px; padding: 0; font-size: 18px; }
+#detail small { font-size: 14px; }
+#detail div button { flex: 1 1 40%; }
+#market li small { font-size: 13px; }
+#person > button { position: relative; z-index: 1; }
+#person .player { padding: 0; border: 0; background: none; box-shadow: none; font-size: 16px; }
+#person header { min-height: 48px; margin-right: 56px; }
+#person small { font-size: 14px; }
+#person .deed { font-size: 14px; }
+#log { display: none; font-size: 14px; line-height: 1.6; }
+#log.open { display: block; }
+.sheetHead { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -16px; background: rgb(var(--night)); font-size: 18px; }
+#chat { height: 56vh; }
+#quick button { flex: 1 0 auto; min-width: 44px; font-size: 15px; }
+#reward span, #fall span { font-size: 80px; }
+#reward h2, #fall h2, #win h2 { font-size: 28px; }
+#win button { min-width: 40%; }

@@ -2,9 +2,10 @@
 <html lang="th">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>หมู่บ้านคริสต์มาส 3D — เกมกระดานออนไลน์</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="mobile.css" media="(max-width: 700px)">
   <script type="importmap">
     { "imports": {
       "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
@@ -50,8 +51,10 @@
         <select id="limit" autocomplete="off"><option value="0">ไม่จับเวลา</option><option value="30">30 วินาที</option><option value="60" selected>60 วินาที</option></select>
       </label>
     </div>
-    <button id="start" class="primary" disabled hidden>เริ่มเกม (2-6 คน)</button>
-    <p id="waiting">รอ Host เริ่มเกม…</p>
+    <div id="roomFoot">
+      <button id="start" class="primary" disabled hidden>เริ่มเกม (2-6 คน)</button>
+      <p id="waiting">รอ Host เริ่มเกม…</p>
+    </div>
     <button class="leave">ออกจากห้อง</button>
   </main>
 
@@ -60,15 +63,18 @@
     <div id="turnInfo" class="glass"></div>
     <div id="clock" class="glass" hidden></div>
     <div id="toast" class="glass" hidden></div>
+    <button id="menu" class="glass" aria-label="เมนู" aria-expanded="false">☰</button>
     <nav>
       <button id="sound" class="glass"></button>
       <button id="music" class="glass"></button>
       <button id="camera" class="glass">🎥 รีเซ็ตมุมกล้อง</button>
+      <button id="openLog" class="glass">📜 ประวัติการเล่น</button>
       <button class="leave glass">ออก</button>
     </nav>
     <section id="detail" class="glass" hidden></section>
     <section id="controls" class="glass"><div id="dice"></div><div id="actions"></div></section>
     <ul id="log" class="glass"></ul>
+    <section id="person" class="glass" hidden></section>
     <section id="gift" class="glass" hidden></section>
     <section id="market" class="glass" hidden></section>
     <div id="turnGlow" hidden></div>
@@ -82,8 +88,8 @@
   </div>
 
   <aside id="talk" hidden>
-    <button id="chatToggle" class="glass" aria-expanded="false">💬 แชต<b id="unread" hidden></b></button>
-    <button id="mic" class="glass" aria-pressed="false">🎤 เปิดไมค์</button>
+    <button id="chatToggle" class="glass" aria-expanded="false" aria-label="แชต">💬<span class="label"> แชต</span><b id="unread" hidden></b></button>
+    <button id="mic" class="glass" aria-pressed="false" aria-label="ไมค์">🎤<span class="label"> เปิดไมค์</span></button>
     <small id="micHint" class="glass" role="status" hidden></small>
   </aside>
   <section id="chat" class="glass" hidden>
@@ -124,6 +130,7 @@
     const show = (screen) => {
       ["lobby", "room", "hud"].forEach((id) => { $(id).hidden = id !== screen; });
       $("talk").hidden = screen === "lobby";
+      frameBoard();
     };
     function status(kind, text) {
       $("status").className = "status " + kind;
@@ -131,10 +138,37 @@
     }
     function pick(pos) {
       if (!view?.game) return;
+      closeSheets();
       selected = pos;
       scene.select(pos);
       renderDetail(view.game);
     }
+
+    // ---------- จอมือถือ ----------
+    const compact = window.matchMedia("(max-width: 700px)"), BOARD_BOTTOM = 176, LANDED_MS = 4000;
+    let person = null, landedTimer = null;
+    /** บนมือถือเปิดแผ่นล่างจอได้ทีละแผ่น */
+    function closeSheets() {
+      if (!compact.matches) return;
+      person = market = selected = null;
+      scene.select(null);
+      ["person", "market", "detail"].forEach((id) => { $(id).hidden = true; });
+      $("log").classList.remove("open");
+      if (!$("chat").hidden) openChat(false);
+    }
+    function openMenu(open) {
+      document.querySelector("nav").classList.toggle("open", open);
+      $("menu").setAttribute("aria-expanded", open);
+    }
+    function frameBoard() {
+      const inGame = compact.matches && !$("hud").hidden;
+      scene?.setInsets(inGame ? $("players").getBoundingClientRect().bottom : 0, inGame ? BOARD_BOTTOM : 0);
+    }
+    compact.addEventListener("change", () => { closeSheets(); openMenu(false); frameBoard(); });
+    new ResizeObserver(([{ target }]) => {
+      if (target.offsetHeight) document.documentElement.style.setProperty("--controls-h", target.offsetHeight + "px");
+    }).observe($("controls"));
+    new ResizeObserver(frameBoard).observe($("players"));
 
     // ---------- เข้าห้อง ----------
     const SOLO_BOTS = 3;
@@ -185,12 +219,13 @@
       paintTalk();
     }
     function openChat(open) {
+      if (open) closeSheets();
       $("chat").hidden = !open;
       $("chatToggle").setAttribute("aria-expanded", open);
       if (open) {
         unread = 0;
         $("messages").scrollTop = $("messages").scrollHeight;
-        $("chatText").focus();
+        if (!compact.matches) $("chatText").focus();
       }
       paintTalk();
     }
@@ -232,7 +267,7 @@
       }
       $("mic").disabled = false;
       $("mic").setAttribute("aria-pressed", micOn);
-      $("mic").textContent = micOn ? "🎤 ไมค์เปิดอยู่" : "🎤 เปิดไมค์";
+      $("mic").querySelector(".label").textContent = micOn ? " ไมค์เปิดอยู่" : " เปิดไมค์";
     }
     function paintVoice(el, seat) {
       el.classList.toggle("talking", !!voice.talking[seat]);
@@ -325,6 +360,7 @@
     const TITLE = document.title;
     let blink = null, bannerTimer = null, rewardTimer = null;
     function alertTurn() {
+      if ($("chat").hidden) closeSheets();
       Sfx.play("turn");
       navigator.vibrate?.([200, 100, 200]);
       $("yourTurn").hidden = $("turnGlow").hidden = false;
@@ -511,28 +547,36 @@
     }
 
     // ---------- HUD ----------
-    function renderPlayers(g) {
-      $("players").innerHTML = g.players.map((p) => {
-        const seat = view.seats[p.id];
-        const deeds = Game.owned(g, p.id).map((pos) => {
-          const t = Game.boardOf(g)[pos];
-          const color = t.type === "street" ? Game.GROUPS[t.group].color : "#9aa4b2";
-          return `<button class="deed ${g.mortgaged[pos] ? "off" : ""}" data-pos="${pos}" style="border-left-color:${color}">${g.mortgaged[pos] ? "🔒 " : ""}${Game.hasSign(g, pos) ? "💰 " : ""}${t.name}</button>`;
-        }).join("");
-        const now = p.id === g.turn && g.phase !== "over";
-        return `<article data-seat="${p.id}" class="player glass ${now ? "turn" : ""} ${p.bankrupt ? "out" : ""}" style="--c:${COLORS[p.id]}">
-          ${now ? `<em class="now">▶ ${p.id === view.you ? "ตาคุณ" : "กำลังเล่น"}</em>` : ""}
-          <header><span class="dot" style="background:${COLORS[p.id]}">${TOKENS[p.character]}</span>
-            <b title="${esc(p.name)}">${esc(p.name)}</b>${p.id === view.you ? "<em>(คุณ)</em>" : ""}
-            <strong>${p.bankrupt ? "ล้มละลาย" : "฿" + p.cash.toLocaleString("th-TH")}</strong></header>
-          <small>${seatState(seat)}${p.inJail ? " · ❄ ติดพายุ" : ""}${p.skip ? (p.snowed ? " · ❄️ โดนลูกหิมะ พัก 1 ตา" : " · 🌲 หลงป่า พัก 1 ตา") : ""}${p.jailCards ? " · ผ้าห่มวิเศษ " + p.jailCards : ""}</small>
-          ${p.bankrupt ? "" : `<small class="salary">ครบรอบหน้ารับ ฿${Game.nextSalary(p)}${p.shortcut ? " (ลัดป่า)" : ""}</small>`}
-          ${p.loan ? `<small class="loan">🏦 หนี้ ฿${p.loan.due} · เหลือ ${p.loan.left} ตา</small>` : ""}
-          ${Game.itemsOf(p).length ? `<small class="items">🎒 ${Game.itemsOf(p).map((item) => `<span title="${Game.ITEMS[item].name}">${Game.ITEMS[item].icon}</span>`).join(" ")}</small>` : ""}
-          <div>${deeds}</div>
-          ${view.isHost && !seat.connected && !seat.bot && !p.bankrupt ? `<button data-takeover="${p.id}">ให้บอทเล่นแทน</button>` : ""}
-        </article>`;
+    function playerCard(g, p) {
+      const seat = view.seats[p.id];
+      const deeds = Game.owned(g, p.id).map((pos) => {
+        const t = Game.boardOf(g)[pos];
+        const color = t.type === "street" ? Game.GROUPS[t.group].color : "#9aa4b2";
+        return `<button class="deed ${g.mortgaged[pos] ? "off" : ""}" data-pos="${pos}" style="border-left-color:${color}">${g.mortgaged[pos] ? "🔒 " : ""}${Game.hasSign(g, pos) ? "💰 " : ""}${t.name}</button>`;
       }).join("");
+      const now = p.id === g.turn && g.phase !== "over";
+      const flags = p.bankrupt ? "" : (seat.connected || seat.bot ? "" : "🔴") + (p.inJail || p.skip ? "❄️" : "") + (p.loan ? "🏦" : "");
+      return `<article data-seat="${p.id}" class="player glass ${now ? "turn" : ""} ${p.bankrupt ? "out" : ""}" style="--c:${COLORS[p.id]}">
+        ${now ? `<em class="now">▶ ${p.id === view.you ? "ตาคุณ" : "กำลังเล่น"}</em>` : ""}
+        <span class="flags">${flags}</span><header><span class="dot" style="background:${COLORS[p.id]}">${TOKENS[p.character]}</span>
+          <b title="${esc(p.name)}">${esc(p.name)}</b>${p.id === view.you ? "<em>(คุณ)</em>" : ""}
+          <strong>${p.bankrupt ? "ล้มละลาย" : "฿" + p.cash.toLocaleString("th-TH")}</strong></header>
+        <small>${seatState(seat)}${p.inJail ? " · ❄ ติดพายุ" : ""}${p.skip ? (p.snowed ? " · ❄️ โดนลูกหิมะ พัก 1 ตา" : " · 🌲 หลงป่า พัก 1 ตา") : ""}${p.jailCards ? " · ผ้าห่มวิเศษ " + p.jailCards : ""}</small>
+        ${p.bankrupt ? "" : `<small class="salary">ครบรอบหน้ารับ ฿${Game.nextSalary(p)}${p.shortcut ? " (ลัดป่า)" : ""}</small>`}
+        ${p.loan ? `<small class="loan">🏦 หนี้ ฿${p.loan.due} · เหลือ ${p.loan.left} ตา</small>` : ""}
+        ${Game.itemsOf(p).length ? `<small class="items">🎒 ${Game.itemsOf(p).map((item) => `<span title="${Game.ITEMS[item].name}">${Game.ITEMS[item].icon}</span>`).join(" ")}</small>` : ""}
+        <div>${deeds}</div>
+        ${view.isHost && !seat.connected && !seat.bot && !p.bankrupt ? `<button data-takeover="${p.id}">ให้บอทเล่นแทน</button>` : ""}
+      </article>`;
+    }
+    function renderPerson(g) {
+      $("person").hidden = person === null;
+      $("person").innerHTML = person === null ? "" : '<button data-person="" aria-label="ปิด">✕</button>' + playerCard(g, g.players[person]);
+    }
+    function renderPlayers(g) {
+      $("players").innerHTML = g.players.map((p) => playerCard(g, p)).join("");
+      $("players").dataset.count = g.players.length;
+      renderPerson(g);
       paintTalk();
       $("players").querySelector(".turn")?.scrollIntoView({ block: "nearest" });
     }
@@ -557,8 +601,7 @@
         return;
       }
       const WHAT = { roll: "ทอยเต๋า", gift: "สุ่มของขวัญ", takeover: "ซื้อต่อหรือไม่", fork: "เลือกทาง", buy: "ตัดสินใจซื้อ", auction: "ประมูล", debt: "หาเงินใช้หนี้", end: "จบเทิร์น" };
-      $("turnInfo").textContent = (who === view.you ? "ถึงคุณแล้ว: " : "รอ " + g.players[who].name + ": ") + WHAT[g.phase] +
-        ` · รอบ ${g.round}${g.maxRounds ? "/" + g.maxRounds : ""} · ค่าผ่านทาง x${Game.tollRate(g)}`;
+      $("turnInfo").innerHTML = `<span>${who === view.you ? "ถึงคุณแล้ว: " : "รอ " + esc(g.players[who].name) + ": "}${WHAT[g.phase]}</span><span class="sep"> · </span><span class="round">รอบ ${g.round}${g.maxRounds ? "/" + g.maxRounds : ""} · ค่าผ่านทาง x${Game.tollRate(g)}</span>`;
       let html = "";
       if (g.phase === "auction") {
         const a = g.auction;
@@ -678,7 +721,7 @@
       renderDetail(g);
       renderGift(g);
       renderMarket(g);
-      $("log").innerHTML = g.log.slice(-30).reverse().map((m) => `<li>${esc(m)}</li>`).join("");
+      $("log").innerHTML = '<li class="sheetHead"><b>📜 ประวัติการเล่น</b><button id="closeLog" aria-label="ปิด">✕</button></li>' + g.log.slice(-30).reverse().map((m) => `<li>${esc(m)}</li>`).join("");
     }
 
     window.addEventListener("money-fall", () => Sfx.play("coins"));
@@ -694,6 +737,8 @@
       if (specialNote(t)) lines.push(specialNote(t));
       $("landed").innerHTML = lines.join("<br>");
       $("landed").hidden = false;
+      clearTimeout(landedTimer);
+      if (compact.matches) landedTimer = setTimeout(() => { $("landed").hidden = true; }, LANDED_MS);
     });
     window.addEventListener("dice-result", ({ detail }) => {
       $("rollResult").hidden = !detail;
@@ -711,7 +756,14 @@
       }
     }
     document.addEventListener("click", (e) => {
-      const el = e.target.closest("button");
+      const el = e.target.closest("button"), chip = !el && compact.matches && e.target.closest("#players .player");
+      if (el?.id !== "menu" && !["sound", "music"].includes(el?.id)) openMenu(false);
+      if (chip) {
+        closeSheets();
+        person = Number(chip.dataset.seat);
+        renderPerson(view.game);
+        paintTalk();
+      }
       if (!el || el.disabled) return;
       const d = el.dataset;
       if (d.action) {
@@ -719,13 +771,16 @@
         const action = JSON.parse(d.action);
         if (Object.values(USABLE).includes(action.type)) { market = null; $("market").hidden = true; }
         session.action(action);
-      } else if (d.market !== undefined) { market = d.market; if (!busy) renderMarket(view.game); }
+      } else if (d.market !== undefined) { closeSheets(); market = d.market; if (!busy) renderMarket(view.game); }
       else if (d.pos !== undefined) pick(Number(d.pos));
       else if (d.takeover !== undefined) session.takeover(Number(d.takeover));
       else if (d.kick !== undefined) session.kick(Number(d.kick));
       else if (d.character !== undefined) session.pick(Number(d.character));
       else if (el.classList.contains("close")) { selected = null; scene.select(null); $("detail").hidden = true; }
       else if (d.mute) session.mute(Number(d.mute), !voice.muted[d.mute]);
+      else if (d.person !== undefined || el.id === "closeLog") closeSheets();
+      else if (el.id === "menu") openMenu(!document.querySelector("nav").classList.contains("open"));
+      else if (el.id === "openLog") { closeSheets(); $("log").classList.add("open"); }
       else if (el.id === "mic") toggleMic();
       else if (d.quick) sendChat(d.quick);
       else if (el.id === "chatToggle") openChat($("chat").hidden);

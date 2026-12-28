@@ -563,8 +563,17 @@ function create(container, onPick) {
   // ---------- กล้อง ----------
   let follow = true, followed = null;
   const homeTarget = new THREE.Vector3(0, 0, 1.3);
+  /** จอแนวตั้งมองจากมุมสูงกว่า · width/height คือระยะที่กระดานพอดีด้านนั้น */
+  const PORTRAIT = { up: 14.4, back: 7.4, width: 1.14, height: 0.9 };
+  let inset = { top: 0, bottom: 0 };
   const homePosition = () => {
-    const k = Math.max(1, 1.45 / camera.aspect) * Math.max(0.8, HALF / FULL_HALF);
+    const board = Math.max(0.8, HALF / FULL_HALF);
+    if (inset.top || inset.bottom) {
+      const { clientWidth: w, clientHeight: h } = container;
+      const k = Math.max(PORTRAIT.width * h / w, PORTRAIT.height * h / (h - inset.top - inset.bottom)) * board;
+      return new THREE.Vector3(0, PORTRAIT.up * k, PORTRAIT.back * k).add(homeTarget);
+    }
+    const k = Math.max(1, 1.45 / camera.aspect) * board;
     return new THREE.Vector3(0, 12.4 * k, 10.6 * k).add(homeTarget);
   };
   controls.addEventListener("start", () => { follow = false; controls.autoRotate = false; });
@@ -911,6 +920,8 @@ function create(container, onPick) {
     const w = container.clientWidth, h = container.clientHeight;
     renderer.setSize(w, h);
     camera.aspect = w / h;
+    if (inset.top || inset.bottom) camera.setViewOffset(w, h, 0, (inset.bottom - inset.top) / 2, w, h);
+    else camera.clearViewOffset();
     camera.updateProjectionMatrix();
   };
   window.addEventListener("resize", size);
@@ -945,6 +956,13 @@ function create(container, onPick) {
 
   return {
     resetCamera,
+    /** พื้นที่ขอบบนล่าง (px) ที่ HUD บังอยู่ กระดานจะอยู่กลางส่วนที่เหลือ */
+    setInsets(top, bottom) {
+      if (inset.top === top && inset.bottom === bottom) return;
+      inset = { top, bottom };
+      size();
+      if (follow && !followed) resetCamera();
+    },
     skipScenes(on) { skipping = on; },
     select(pos) {
       pickRing.visible = pos !== null;
