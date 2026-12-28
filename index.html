@@ -29,6 +29,11 @@
   <main id="room" class="panel glass" hidden>
     <h1>ห้องรอ</h1>
     <div id="roomCode"></div>
+    <section id="linking" role="status" hidden>
+      <b id="linkText"></b>
+      <ul id="linkHelp" hidden></ul>
+      <button id="relink" class="primary" hidden>🔄 ลองใหม่ตอนนี้</button>
+    </section>
     <button id="copy">คัดลอกลิงก์ชวนเพื่อน</button>
     <ul id="seats"></ul>
     <div id="botControls" class="row" hidden>
@@ -132,9 +137,10 @@
       $("talk").hidden = screen === "lobby";
       frameBoard();
     };
-    function status(kind, text) {
+    function status(kind, text, problem = null) {
       $("status").className = "status " + kind;
       $("status").textContent = text;
+      trackLink(kind, text, problem);
     }
     function pick(pos) {
       if (!view?.game) return;
@@ -178,9 +184,37 @@
       localStorage.setItem("mm_name", name);
       return name;
     }
+    const HELP_AFTER_MS = 20000, SWITCH_NETWORK = "สลับ Wi-Fi กับเน็ตมือถือ แล้วกดลองใหม่", KEEP_OPEN = "ให้ Host เปิดหน้าเกมค้างไว้ อย่าสลับแอปหรือปิดจอ";
+    const LINK_HELP = {
+      connecting: [KEEP_OPEN, SWITCH_NETWORK],
+      missing: ["ตรวจรหัสห้องกับ Host อีกครั้ง", KEEP_OPEN],
+      blocked: ["เน็ตของคุณหรือของ Host อาจไม่ยอมให้ต่อตรงถึงกัน", SWITCH_NETWORK, "ยังไม่ได้ ให้ Host ลองสลับเน็ตด้วย"],
+      silent: [KEEP_OPEN, SWITCH_NETWORK],
+      lost: [KEEP_OPEN, SWITCH_NETWORK],
+      signal: ["ตรวจว่าอินเทอร์เน็ตใช้ได้", SWITCH_NETWORK],
+    };
+    let link = { online: true };
+    function trackLink(kind, text, problem) {
+      const online = kind === "online";
+      if (!online && link.online) setTimeout(paintLink, HELP_AFTER_MS + 100);
+      link = { online, text, problem, since: online || link.online ? Date.now() : link.since };
+      paintLink();
+    }
+    function paintLink() {
+      const down = !link.online && (!view || !view.isHost), rejected = link.problem === "rejected";
+      const help = !rejected && Date.now() - link.since >= HELP_AFTER_MS && LINK_HELP[link.problem];
+      $("room").classList.toggle("empty", !view);
+      $("linking").hidden = !down;
+      $("linkText").textContent = link.text ?? "";
+      $("linkHelp").hidden = !help;
+      $("linkHelp").innerHTML = (help || []).map((line) => `<li>${line}</li>`).join("");
+      $("relink").hidden = !help && !rejected;
+      $("waiting").hidden = down || !!view?.isHost;
+    }
     function host(code, bots = 0) {
       session?.close();
       show("room");
+      status("offline", "กำลังเปิดห้อง");
       $("roomCode").textContent = code || "กำลังสร้าง…";
       session = Net.createHost({ code, bots, name: myName(), onStatus: status, onChat, onVoice, onView: (v) => { setUrl(v.code); onView(v); } });
     }
@@ -543,7 +577,7 @@
       $("addBot").textContent = view.seats.length >= Net.MAX_SEATS ? "โต๊ะเต็มแล้ว (6 ที่)" : "➕ เพิ่มบอท";
       $("levelRow").hidden = !view.seats.some((s) => s.robot);
       $("botLevel").value = view.botLevel;
-      $("waiting").hidden = view.isHost;
+      paintLink();
     }
 
     // ---------- HUD ----------
@@ -795,6 +829,7 @@
       else if (el.id === "join") { const code = Net.cleanCode($("code").value); if (code) join(code); }
       else if (el.id === "resume") host(Net.cleanCode(new URLSearchParams(location.search).get("room")));
       else if (["start", "again", "winAgain"].includes(el.id)) session.start(Number($("rounds").value), Number($("limit").value), $("size").value);
+      else if (el.id === "relink") session.reconnect();
       else if (el.id === "copy") copyLink();
       else if (el.id === "sound" || el.id === "music") { Sfx.toggle(el.id); labelAudio(); }
       else if (el.id === "camera") scene.resetCamera();

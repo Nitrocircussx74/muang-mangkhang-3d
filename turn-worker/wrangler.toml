@@ -1,0 +1,14 @@
+name = "muang-mangkhang-turn"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGIN = "https://nitrocircussx74.github.io"
+
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "7401"
+
+[ratelimits.simple]
+limit = 10
+period = 60

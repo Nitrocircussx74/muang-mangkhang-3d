@@ -32,6 +32,25 @@
     },
   };
 
+  const ICE_URL = "", ICE_WAIT_MS = 4000, ICE_KEEP_MS = 3600000;
+  let ice = null;
+  /** คืน undefined เมื่อขอไม่ได้ เพื่อให้ PeerJS ใช้ค่าตั้งต้นและยังต่อตรงได้ */
+  async function peerOptions() {
+    if (!ICE_URL) return undefined;
+    if (ice && Date.now() - ice.at < ICE_KEEP_MS) return ice.options;
+    try {
+      const res = await fetch(ICE_URL, { signal: AbortSignal.timeout(ICE_WAIT_MS) });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const { iceServers } = await res.json();
+      if (!Array.isArray(iceServers) || !iceServers.length) throw new Error("ไม่มี iceServers");
+      ice = { at: Date.now(), options: { config: { iceServers } } };
+      return ice.options;
+    } catch (err) {
+      console.warn("ขอเซิร์ฟเวอร์ตัวกลางไม่ได้ จะต่อตรงอย่างเดียว", err);
+      return undefined;
+    }
+  }
+
   const hasHostRecord = (code) => !!store.get("localStorage", "mm3_host_" + code);
   const isHostTab = (code) => !!store.get("sessionStorage", "mm3_ishost_" + code);
 
@@ -277,8 +296,10 @@
       if (msg.t === "action" && game && i >= 0 && msg.v === game.version) act(i, msg.action);
     }
 
-    function open() {
-      peer = new Peer(PREFIX + roomCode);
+    async function open() {
+      const options = await peerOptions();
+      if (closed) return;
+      peer = new Peer(PREFIX + roomCode, options);
       peer.on("open", () => {
         retries = 0;
         store.set("sessionStorage", "mm3_ishost_" + roomCode, true);
@@ -353,7 +374,7 @@
     const allowChat = chatLimiter();
     let peer = null, conn = null, lastSeen = Date.now(), version = 0, closed = false, retryTimer = null;
 
-    let line = null, call = null, mic = null, stopHearing = null, voiceWanted = false, joined = false;
+    let line = null, call = null, mic = null, stopHearing = null, voiceWanted = false, joined = false, attempt = 0;
 
     function endCall() {
       const old = call;
@@ -397,18 +418,34 @@
       if (conn?.open) conn.send({ t: "mic", on });
     }
 
-    function retry(text) {
+    const PROBLEMS = {
+      missing: "ไม่พบห้อง " + code,
+      blocked: "เจอห้องแล้ว แต่ต่อถึงเครื่อง Host ไม่ได้",
+      silent: "Host ไม่ตอบ",
+      lost: "หลุดจาก Host",
+      signal: "ต่อเซิร์ฟเวอร์จับคู่ไม่ได้",
+    };
+    function retry(problem) {
       if (closed || retryTimer) return;
-      onStatus("offline", text);
+      onStatus("offline", PROBLEMS[problem] + " กำลังลองใหม่", problem);
       retryTimer = setTimeout(() => { retryTimer = null; connect(); }, RETRY_MS);
     }
-    function connect() {
-      const old = peer;
+    function silentProblem() {
+      if (joined) return "lost";
+      if (!peer?.open) return "signal";
+      return conn && !conn.open && conn.peerConnection?.remoteDescription ? "blocked" : "silent";
+    }
+    async function connect() {
+      const old = peer, turn = ++attempt;
       joined = false;
       endCall();
       peer = null; // ให้ event close ของตัวเก่าไม่สั่งต่อใหม่ซ้อน
+      conn = null;
       if (old) old.destroy();
-      const current = new Peer();
+      lastSeen = Date.now();
+      const options = await peerOptions();
+      if (closed || turn !== attempt) return;
+      const current = new Peer(undefined, options);
       peer = current;
       lastSeen = Date.now();
       current.on("open", () => {
@@ -419,11 +456,16 @@
           c.send({ t: "hello", name: cleanName(name), token: sameTab || store.get("localStorage", key), sameTab: !!sameTab });
         });
         c.on("data", onData);
-        c.on("close", () => { if (peer === current) retry("หลุดจาก Host กำลังต่อใหม่"); });
+        c.on("error", (err) => {
+          console.warn("สายถึง Host ผิดพลาด", err);
+          if (peer === current) retry(!joined && err.type === "negotiation-failed" ? "blocked" : "lost");
+        });
+        c.on("close", () => { if (peer === current) retry("lost"); });
       });
       current.on("error", (err) => {
         if (peer !== current) return;
-        retry(err.type === "peer-unavailable" ? "ยังไม่พบห้อง " + code + " กำลังลองใหม่" : "เชื่อมต่อไม่ได้ (" + err.type + ") กำลังลองใหม่");
+        console.warn("PeerJS ผิดพลาด", err);
+        retry(err.type === "peer-unavailable" ? "missing" : "signal");
       });
     }
     function onData(msg) {
@@ -445,7 +487,7 @@
       } else if (msg.t === "chat") onChat(msg.items, !!msg.history);
       else if (msg.t === "reject") {
         closed = true;
-        onStatus("error", msg.reason);
+        onStatus("error", msg.reason, "rejected");
         endCall();
         Voice.closeMic(mic);
         mic = null;
@@ -456,13 +498,20 @@
     const heartbeat = setInterval(() => {
       if (closed) return;
       if (conn && conn.open) conn.send({ t: "ping" });
-      if (Date.now() - lastSeen > TIMEOUT_MS) retry("Host ไม่ตอบ กำลังต่อใหม่");
+      if (Date.now() - lastSeen > TIMEOUT_MS) retry(silentProblem());
     }, PING_MS);
 
-    onStatus("offline", "กำลังเชื่อมต่อ");
-    connect();
+    function reconnect() {
+      closed = false;
+      clearTimeout(retryTimer);
+      retryTimer = null;
+      onStatus("offline", "กำลังต่อเข้าห้อง", "connecting");
+      connect();
+    }
+    reconnect();
 
     return {
+      reconnect,
       action(action) { if (conn && conn.open) conn.send({ t: "action", action, v: version }); },
       pick(character) { if (conn && conn.open) conn.send({ t: "pick", character }); },
       mic: microphone,
